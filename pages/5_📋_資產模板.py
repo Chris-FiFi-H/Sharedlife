@@ -313,6 +313,7 @@ def _render_tab_monthly():
             "年份",
             list(range(today.year - 5, today.year + 2)),
             index=5,  # 對應今年
+            key="monthly_year",
         )
     with c2:
         month = st.selectbox(
@@ -320,44 +321,82 @@ def _render_tab_monthly():
             list(range(1, 13)),
             index=today.month - 1,
             format_func=lambda m: f"{m:02d} 月",
+            key="monthly_month",
         )
     with c3:
-        if st.button("📥 套用上月資料(會覆蓋目前輸入)"):
-            prev_year = year if month > 1 else year - 1
-            prev_month = month - 1 if month > 1 else 12
-            prev_data = get_monthly_data(me["id"], prev_year, prev_month)
-            if not prev_data:
-                st.warning("上個月還沒有資料")
-            else:
-                # 寫進 session_state 讓 widgets 用
-                for cat in categories:
-                    pd = prev_data.get(cat["id"])
-                    if not pd:
-                        continue
-                    base = f"a_{cat['id']}_{year}_{month}"
-                    st.session_state[f"{base}_curr"] = pd.get("currency", "TWD")
-                    st.session_state[f"{base}_rate"] = float(pd.get("exchange_rate") or 1)
-                    st.session_state[f"{base}_value"] = float(pd.get("current_value") or 0)
-                    if cat["has_cost_value"]:
-                        st.session_state[f"{base}_cost"] = float(pd.get("cost") or 0)
-                st.rerun()
+        # 顯示模式:預設「完整」,小螢幕建議切「快速」
+        view_mode = st.radio(
+            "顯示模式",
+            ["完整", "緊湊", "快速更新"],
+            index=0,
+            horizontal=True,
+            key="monthly_view_mode",
+            help="完整=桌機推薦 / 緊湊=手機推薦,看得到所有欄位 / 快速更新=只輸入金額,3 分鐘填完",
+        )
 
-    # ---------- 載入既有資料 ----------
+    # ---------- 載入既有資料 + 上月資料(用來算差額) ----------
     existing = get_monthly_data(me["id"], year, month)
+    prev_year = year if month > 1 else year - 1
+    prev_month = month - 1 if month > 1 else 12
+    prev_data = get_monthly_data(me["id"], prev_year, prev_month)
 
     # ---------- 狀態提示 ----------
-    if existing:
-        st.success(
-            f"📝 **編輯模式** — 本月已儲存 **{len(existing)}** 筆記錄,"
-            f"修改後請按下方「💾 儲存本月資料」更新"
+    info_cols = st.columns([3, 1])
+    with info_cols[0]:
+        if existing:
+            st.success(
+                f"📝 **編輯模式** — 本月已儲存 **{len(existing)}** 筆,"
+                f"修改後請按下方「💾 儲存本月資料」"
+            )
+        else:
+            st.info(
+                f"✨ **新增模式** — {year}/{month:02d} 還沒有資料"
+                + (f",可以套用上月 ({prev_year}/{prev_month:02d}) 數據" if prev_data else "")
+            )
+    with info_cols[1]:
+        if prev_data and st.button(
+            "📥 套用上月",
+            use_container_width=True,
+            help=f"把 {prev_year}/{prev_month:02d} 的數值帶入(會覆蓋目前輸入)",
+        ):
+            for cat in categories:
+                pd_row = prev_data.get(cat["id"])
+                if not pd_row:
+                    continue
+                base = f"a_{cat['id']}_{year}_{month}"
+                st.session_state[f"{base}_curr"] = pd_row.get("currency", "TWD")
+                st.session_state[f"{base}_rate"] = float(pd_row.get("exchange_rate") or 1)
+                st.session_state[f"{base}_value"] = int(float(pd_row.get("current_value") or 0))
+                if cat["has_cost_value"]:
+                    st.session_state[f"{base}_cost"] = int(float(pd_row.get("cost") or 0))
+            st.rerun()
+
+    # ---------- 共用:整理上月 TWD 值用來算差額 ----------
+    def prev_value_twd(cat_id):
+        """拿上月該類別的台幣等值,沒有就回 None。"""
+        pd_row = prev_data.get(cat_id)
+        if not pd_row:
+            return None
+        return to_twd(
+            pd_row.get("current_value") or 0,
+            pd_row.get("currency") or "TWD",
+            pd_row.get("exchange_rate") or 1,
         )
-    else:
-        st.info("✨ **新增模式** — 本月還沒有資料,填完按下方「💾 儲存本月資料」")
+
+    def render_diff_html(curr_twd, prev_twd):
+        """產生「比上月 +X」的 HTML 小字。"""
+        if prev_twd is None:
+            return "<small style='opacity:0.5;'>(上月無資料)</small>"
+        diff = curr_twd - prev_twd
+        if abs(diff) < 0.01:
+            return "<small style='opacity:0.5;'>= 上月</small>"
+        sign = "▲" if diff > 0 else "▼"
+        color = "#10b981" if diff > 0 else "#ef4444"
+        return f"<small style='color:{color};'>{sign} {diff:+,.0f}</small>"
 
     # ---------- 依 section 渲染 ----------
     grand_total = 0.0
     section_totals = {}
-    # 暫存所有輸入的值,儲存時用
     pending_rows = []
 
     for section in SECTION_ORDER:
@@ -373,141 +412,240 @@ def _render_tab_monthly():
             existing_row = existing.get(cat_id, {})
             base_key = f"a_{cat_id}_{year}_{month}"
 
-            # 從 existing 拿預設值
             default_curr = existing_row.get("currency", cat["default_currency"])
             default_rate = float(existing_row.get("exchange_rate") or 1)
             default_value = float(existing_row.get("current_value") or 0)
             default_cost = float(existing_row.get("cost") or 0)
+            prev_twd = prev_value_twd(cat_id)
 
-            if cat["has_cost_value"]:
-                # 投資帳戶:幣別 + 成本 + 現值 + 匯率
-                cols = st.columns([2, 1.2, 1.5, 1.5, 1.2, 2])
-                cols[0].markdown(f"**{cat['name']}**")
-                currency = cols[1].selectbox(
-                    "幣別",
-                    ["TWD", "USD"],
-                    index=0 if default_curr == "TWD" else 1,
-                    key=f"{base_key}_curr",
-                    label_visibility="collapsed",
+            # ===== 模式 1:快速更新 — 只輸入金額,其他用既有/預設 =====
+            if view_mode == "快速更新":
+                cols = st.columns([2, 2, 2])
+                cols[0].markdown(
+                    f"**{cat['name']}**<br>"
+                    f"<small style='opacity:0.6;'>{default_curr}"
+                    + (f" @ {default_rate:.2f}" if default_curr == "USD" else "")
+                    + "</small>",
+                    unsafe_allow_html=True,
                 )
-                cost = cols[2].number_input(
-                    "成本",
-                    step=100,
-                    value=int(default_cost),
-                    key=f"{base_key}_cost",
-                    label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
-                    format="%d",
-                    help="允許負數(例如未實現的負成本調整)",
-                )
-                current_value = cols[3].number_input(
-                    "現值",
+                current_value = cols[1].number_input(
+                    " ",
                     step=100,
                     value=int(default_value),
                     key=f"{base_key}_value",
-                    label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                    label_visibility="collapsed",
                     format="%d",
-                    help="允許負數(例如貸款、信用卡欠款等負債)",
                 )
-                if currency == "USD":
-                    rate = cols[4].number_input(
-                        "匯率",
-                        min_value=0.0,
-                        step=0.1,
-                        value=default_rate if default_rate > 0 else 31.5,
-                        key=f"{base_key}_rate",
-                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
-                    )
-                else:
-                    cols[4].markdown("&nbsp;")
-                    rate = 1.0
-
+                # 用既有資料的幣別、匯率,以及成本(若有)
+                currency = default_curr
+                rate = default_rate if currency == "USD" else 1.0
+                cost = default_cost if cat["has_cost_value"] else None
                 value_twd = to_twd(current_value, currency, rate)
-                cost_twd = to_twd(cost, currency, rate)
-                pnl = value_twd - cost_twd
-
-                pnl_color = "🟢" if pnl >= 0 else "🔴"
-                # 負數現值用紅字標示(代表負債)
-                value_html = (
-                    f"<span style='color:#ef4444'>NT${value_twd:,.0f}</span>"
-                    if value_twd < 0
-                    else f"NT${value_twd:,.0f}"
-                )
-                cols[5].markdown(
-                    f"{value_html}<br>"
-                    f"<small>{pnl_color} {pnl:+,.0f}</small>",
+                # 顯示金額 + 差額
+                color = "#ef4444" if value_twd < 0 else ""
+                cols[2].markdown(
+                    f"<span style='color:{color};'>NT$ {value_twd:,.0f}</span><br>"
+                    + render_diff_html(value_twd, prev_twd),
                     unsafe_allow_html=True,
                 )
 
-                section_total += value_twd
-                pending_rows.append(
-                    {
-                        "user_id": me["id"],
-                        "category_id": cat_id,
-                        "year": year,
-                        "month": month,
-                        "currency": currency,
-                        "exchange_rate": rate,
-                        "current_value": current_value,
-                        "cost": cost,
-                    }
-                )
-
-            else:
-                # 一般帳戶:幣別 + 金額 + 匯率(USD 才顯示)
-                cols = st.columns([2, 1.2, 2, 1.5, 2])
-                cols[0].markdown(f"**{cat['name']}**")
-                currency = cols[1].selectbox(
-                    "幣別",
-                    ["TWD", "USD"],
-                    index=0 if default_curr == "TWD" else 1,
-                    key=f"{base_key}_curr",
-                    label_visibility="collapsed",
-                )
-                current_value = cols[2].number_input(
-                    "金額",
-                    step=100,
-                    value=int(default_value),
-                    key=f"{base_key}_value",
-                    label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
-                    format="%d",
-                    help="允許負數(例如貸款餘額、信用卡欠款等負債)",
-                )
-                if currency == "USD":
-                    rate = cols[3].number_input(
-                        "匯率",
-                        min_value=0.0,
-                        step=0.1,
-                        value=default_rate if default_rate > 0 else 31.5,
-                        key=f"{base_key}_rate",
-                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+            # ===== 模式 2:緊湊 — 名稱、金額、差額(垂直堆疊,手機友善) =====
+            elif view_mode == "緊湊":
+                # 名稱在上方一行
+                st.markdown(f"**{cat['name']}**", unsafe_allow_html=True)
+                if cat["has_cost_value"]:
+                    # 投資:成本/現值/幣別/匯率 → 用 2 欄
+                    cc1, cc2 = st.columns(2)
+                    cost = cc1.number_input(
+                        "成本",
+                        step=100,
+                        value=int(default_cost),
+                        key=f"{base_key}_cost",
+                        format="%d",
                     )
+                    current_value = cc2.number_input(
+                        "現值",
+                        step=100,
+                        value=int(default_value),
+                        key=f"{base_key}_value",
+                        format="%d",
+                    )
+                    cc3, cc4 = st.columns(2)
+                    currency = cc3.selectbox(
+                        "幣別",
+                        ["TWD", "USD"],
+                        index=0 if default_curr == "TWD" else 1,
+                        key=f"{base_key}_curr",
+                    )
+                    if currency == "USD":
+                        rate = cc4.number_input(
+                            "匯率",
+                            min_value=0.0,
+                            step=0.1,
+                            value=default_rate if default_rate > 0 else 31.5,
+                            key=f"{base_key}_rate",
+                        )
+                    else:
+                        cc4.markdown("&nbsp;<br>&nbsp;", unsafe_allow_html=True)
+                        rate = 1.0
                 else:
-                    cols[3].markdown("&nbsp;")
-                    rate = 1.0
+                    # 一般:金額/幣別/匯率
+                    current_value = st.number_input(
+                        "金額",
+                        step=100,
+                        value=int(default_value),
+                        key=f"{base_key}_value",
+                        format="%d",
+                    )
+                    cc1, cc2 = st.columns(2)
+                    currency = cc1.selectbox(
+                        "幣別",
+                        ["TWD", "USD"],
+                        index=0 if default_curr == "TWD" else 1,
+                        key=f"{base_key}_curr",
+                    )
+                    if currency == "USD":
+                        rate = cc2.number_input(
+                            "匯率",
+                            min_value=0.0,
+                            step=0.1,
+                            value=default_rate if default_rate > 0 else 31.5,
+                            key=f"{base_key}_rate",
+                        )
+                    else:
+                        cc2.markdown("&nbsp;<br>&nbsp;", unsafe_allow_html=True)
+                        rate = 1.0
+                    cost = None
 
                 value_twd = to_twd(current_value, currency, rate)
-                # 負數紅字顯示(代表負債)
-                if value_twd < 0:
-                    cols[4].markdown(
-                        f"<span style='color:#ef4444'>NT${value_twd:,.0f}</span>",
+                color = "#ef4444" if value_twd < 0 else ""
+                if cat["has_cost_value"]:
+                    cost_twd = to_twd(cost or 0, currency, rate)
+                    pnl = value_twd - cost_twd
+                    pnl_emoji = "🟢" if pnl >= 0 else "🔴"
+                    st.markdown(
+                        f"<span style='color:{color};font-size:1.1em;'>NT$ {value_twd:,.0f}</span>"
+                        f" &nbsp; <small>{pnl_emoji} {pnl:+,.0f}</small> &nbsp; "
+                        + render_diff_html(value_twd, prev_twd),
                         unsafe_allow_html=True,
                     )
                 else:
-                    cols[4].markdown(f"NT${value_twd:,.0f}")
+                    st.markdown(
+                        f"<span style='color:{color};font-size:1.1em;'>NT$ {value_twd:,.0f}</span> &nbsp; "
+                        + render_diff_html(value_twd, prev_twd),
+                        unsafe_allow_html=True,
+                    )
+                st.markdown("<hr style='margin: 0.5em 0;'>", unsafe_allow_html=True)
 
-                section_total += value_twd
-                pending_rows.append(
-                    {
-                        "user_id": me["id"],
-                        "category_id": cat_id,
-                        "year": year,
-                        "month": month,
-                        "currency": currency,
-                        "exchange_rate": rate,
-                        "current_value": current_value,
-                        "cost": None,
-                    }
-                )
+            # ===== 模式 3:完整(原本的水平排列,加上差額欄)=====
+            else:
+                if cat["has_cost_value"]:
+                    # 投資帳戶:名稱 / 幣別 / 成本 / 現值 / 匯率 / TWD+差額
+                    cols = st.columns([1.8, 1.2, 1.5, 1.5, 1.2, 2.3])
+                    cols[0].markdown(f"**{cat['name']}**")
+                    currency = cols[1].selectbox(
+                        "幣別",
+                        ["TWD", "USD"],
+                        index=0 if default_curr == "TWD" else 1,
+                        key=f"{base_key}_curr",
+                        label_visibility="collapsed",
+                    )
+                    cost = cols[2].number_input(
+                        "成本",
+                        step=100,
+                        value=int(default_cost),
+                        key=f"{base_key}_cost",
+                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        format="%d",
+                        help="允許負數",
+                    )
+                    current_value = cols[3].number_input(
+                        "現值",
+                        step=100,
+                        value=int(default_value),
+                        key=f"{base_key}_value",
+                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        format="%d",
+                        help="允許負數(負債)",
+                    )
+                    if currency == "USD":
+                        rate = cols[4].number_input(
+                            "匯率",
+                            min_value=0.0,
+                            step=0.1,
+                            value=default_rate if default_rate > 0 else 31.5,
+                            key=f"{base_key}_rate",
+                            label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        )
+                    else:
+                        cols[4].markdown("&nbsp;")
+                        rate = 1.0
+
+                    value_twd = to_twd(current_value, currency, rate)
+                    cost_twd = to_twd(cost, currency, rate)
+                    pnl = value_twd - cost_twd
+                    pnl_emoji = "🟢" if pnl >= 0 else "🔴"
+                    color = "#ef4444" if value_twd < 0 else ""
+                    cols[5].markdown(
+                        f"<span style='color:{color};'>NT$ {value_twd:,.0f}</span><br>"
+                        f"<small>{pnl_emoji} {pnl:+,.0f}</small> &nbsp; "
+                        + render_diff_html(value_twd, prev_twd),
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    # 一般帳戶:名稱 / 幣別 / 金額 / 匯率 / TWD+差額
+                    cols = st.columns([1.8, 1.2, 2, 1.5, 2.5])
+                    cols[0].markdown(f"**{cat['name']}**")
+                    currency = cols[1].selectbox(
+                        "幣別",
+                        ["TWD", "USD"],
+                        index=0 if default_curr == "TWD" else 1,
+                        key=f"{base_key}_curr",
+                        label_visibility="collapsed",
+                    )
+                    current_value = cols[2].number_input(
+                        "金額",
+                        step=100,
+                        value=int(default_value),
+                        key=f"{base_key}_value",
+                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        format="%d",
+                        help="允許負數",
+                    )
+                    if currency == "USD":
+                        rate = cols[3].number_input(
+                            "匯率",
+                            min_value=0.0,
+                            step=0.1,
+                            value=default_rate if default_rate > 0 else 31.5,
+                            key=f"{base_key}_rate",
+                            label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        )
+                    else:
+                        cols[3].markdown("&nbsp;")
+                        rate = 1.0
+                    cost = None
+
+                    value_twd = to_twd(current_value, currency, rate)
+                    color = "#ef4444" if value_twd < 0 else ""
+                    cols[4].markdown(
+                        f"<span style='color:{color};'>NT$ {value_twd:,.0f}</span><br>"
+                        + render_diff_html(value_twd, prev_twd),
+                        unsafe_allow_html=True,
+                    )
+
+            # 累加 + pending
+            section_total += value_twd
+            pending_rows.append({
+                "user_id": me["id"],
+                "category_id": cat_id,
+                "year": year,
+                "month": month,
+                "currency": currency,
+                "exchange_rate": rate,
+                "current_value": current_value,
+                "cost": cost,
+            })
 
         st.markdown(f"<small>小計:**NT$ {section_total:,.0f}**</small>", unsafe_allow_html=True)
         st.markdown("---")
@@ -516,18 +654,39 @@ def _render_tab_monthly():
 
     # ---------- 總計 + 儲存 ----------
     st.markdown("## 💎 總資產")
-    cols = st.columns(4)
-    for i, sec in enumerate(SECTION_ORDER):
+
+    # 算上月總額,顯示總體差額
+    prev_grand = 0.0
+    if prev_data:
+        for cat in categories:
+            prev_grand += prev_value_twd(cat["id"]) or 0
+
+    # 響應式:用 metric_card,自動 wrap
+    metric_cols = st.columns(min(len(section_totals) + 1, 5))
+    idx = 0
+    for sec in SECTION_ORDER:
         if sec in section_totals:
-            metric_card(cols[i], f"{SECTION_ICONS[sec]} {SECTION_NAMES[sec]}",
-                f"NT$ {section_totals[sec]:,.0f}",)
-    metric_card(cols[3], "總計", f"NT$ {grand_total:,.0f}")
+            metric_card(
+                metric_cols[idx],
+                f"{SECTION_ICONS[sec]} {SECTION_NAMES[sec]}",
+                f"NT$ {section_totals[sec]:,.0f}",
+            )
+            idx += 1
+    delta_str = None
+    if prev_grand:
+        diff = grand_total - prev_grand
+        delta_str = f"比上月 {diff:+,.0f}"
+    metric_card(
+        metric_cols[idx] if idx < len(metric_cols) else metric_cols[-1],
+        "💎 總計",
+        f"NT$ {grand_total:,.0f}",
+        delta=delta_str,
+    )
 
     save_col, del_col = st.columns([3, 1])
     with save_col:
         if st.button("💾 儲存本月資料", type="primary", use_container_width=True):
             try:
-                # 先刪除這個月的舊資料,再批次插入(這樣比 upsert 簡單可靠)
                 client = get_supabase()
                 client.table("monthly_assets").delete().eq("user_id", me["id"]).eq(
                     "year", year
@@ -538,7 +697,6 @@ def _render_tab_monthly():
                 st.error(f"儲存失敗:{e}")
 
     with del_col:
-        # 用 session_state 做二次確認(防止誤按)
         confirm_key = f"confirm_del_{year}_{month}"
         if not st.session_state.get(confirm_key):
             if existing and st.button(
@@ -556,7 +714,6 @@ def _render_tab_monthly():
                     get_supabase().table("monthly_assets").delete().eq(
                         "user_id", me["id"]
                     ).eq("year", year).eq("month", month).execute()
-                    # 清掉這個月對應的 session_state widget keys
                     for cat in categories:
                         base = f"a_{cat['id']}_{year}_{month}"
                         for suffix in ("_curr", "_rate", "_value", "_cost"):

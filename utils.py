@@ -300,11 +300,19 @@ def render_sidebar():
 
 
 def inject_metric_card_css():
-    """注入 metric_card 的 CSS。每個 page 需要呼叫一次。"""
+    """注入 metric_card 的 CSS、PWA 相關 meta、手機體驗微調。每個 page 需要呼叫一次。"""
     if st.session_state.get("_metric_css_injected"):
         return
     st.markdown("""
+<!-- PWA / iOS Add to Home Screen 支援 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sharedlife">
+<meta name="theme-color" content="#3b82f6">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
 <style>
+/* ====== Metric card ====== */
 .sl-metric {
     padding: 0.5em 0.25em;
     line-height: 1.2;
@@ -322,6 +330,30 @@ def inject_metric_card_css():
 .sl-metric-delta-pos { color: #10b981; font-size: 0.85em; margin-top: 2px; }
 .sl-metric-delta-neg { color: #ef4444; font-size: 0.85em; margin-top: 2px; }
 .sl-metric-delta-off { opacity: 0.7; font-size: 0.85em; margin-top: 2px; }
+
+/* ====== 手機體驗微調 ====== */
+@media (max-width: 768px) {
+    /* 主按鈕變大,符合 tap target 標準 */
+    .stButton button[kind="primary"] {
+        min-height: 44px;
+        font-size: 1em;
+    }
+    /* 縮小 metric 大小,讓多個 metric 不要爆版 */
+    .sl-metric-value {
+        font-size: 1.2em;
+    }
+    .sl-metric-label {
+        font-size: 0.75em;
+    }
+    /* tab 標籤更密集 */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 0.25rem;
+    }
+    /* 標題小一點 */
+    h1 { font-size: 1.6rem !important; }
+    h2 { font-size: 1.3rem !important; }
+    h3 { font-size: 1.1rem !important; }
+}
 </style>
 """, unsafe_allow_html=True)
     st.session_state._metric_css_injected = True
