@@ -16,6 +16,8 @@ from utils import (
     render_sidebar,
     get_all_users,
     user_id_to_name_map,
+    metric_card,
+    inject_metric_card_css,
 )
 
 
@@ -25,9 +27,8 @@ require_login()
 render_sidebar()
 me = get_current_user()
 
-# 讓所有 selectbox 視覺上像「純下拉」(無法 100% 擋鍵盤,但隱藏游標讓使用者
-# 不會嘗試輸入)
-# 注意:不能在這裡注入 <script>,會把 Streamlit metric 等組件的 module 載入弄壞
+# selectbox 視覺上像「純下拉」(無法 100% 擋鍵盤,但隱藏游標讓使用者不會嘗試輸入)
+# 注意:不能在這裡注入 <script>,會把 Streamlit 元件 module 載入弄壞
 st.markdown("""
 <style>
 [data-baseweb="select"] input {
@@ -39,6 +40,10 @@ st.markdown("""
 }
 </style>
 """, unsafe_allow_html=True)
+
+# metric_card 用 utils 那份 helper,CSS 共用
+inject_metric_card_css()
+
 
 st.title("📋 資產模板")
 st.caption("追蹤每月個人總資產(支援多幣別)")
@@ -514,11 +519,9 @@ def _render_tab_monthly():
     cols = st.columns(4)
     for i, sec in enumerate(SECTION_ORDER):
         if sec in section_totals:
-            cols[i].metric(
-                f"{SECTION_ICONS[sec]} {SECTION_NAMES[sec]}",
-                f"NT$ {section_totals[sec]:,.0f}",
-            )
-    cols[3].metric("總計", f"NT$ {grand_total:,.0f}")
+            metric_card(cols[i], f"{SECTION_ICONS[sec]} {SECTION_NAMES[sec]}",
+                f"NT$ {section_totals[sec]:,.0f}",)
+    metric_card(cols[3], "總計", f"NT$ {grand_total:,.0f}")
 
     save_col, del_col = st.columns([3, 1])
     with save_col:
@@ -651,23 +654,17 @@ def _render_tab_chart():
 
             st.markdown("### 📊 區間摘要")
             k1, k2, k3, k4 = st.columns(4)
-            k1.metric(
-                f"最新 ({monthly_total.index[-1]})",
-                f"NT$ {latest_total:,.0f}",
-            )
-            k2.metric(
-                "區間變化",
+            metric_card(k1, f"最新 ({monthly_total.index[-1]})",
+                f"NT$ {latest_total:,.0f}",)
+            metric_card(k2, "區間變化",
                 f"NT$ {change:+,.0f}",
                 delta=f"{(change / abs(first_total) * 100):+.1f}%"
-                if first_total != 0 else None,
-            )
-            k3.metric("平均月增", f"NT$ {avg_change:+,.0f}")
-            k4.metric(
-                "最高 / 最低",
+                if first_total != 0 else None,)
+            metric_card(k3, "平均月增", f"NT$ {avg_change:+,.0f}")
+            metric_card(k4, "最高 / 最低",
                 f"{high_month}",
                 delta=f"低點 {low_month}",
-                delta_color="off",
-            )
+                delta_color="off",)
             st.divider()
 
     # ===== 圖 1:總資產走勢 =====
@@ -802,9 +799,9 @@ def _render_tab_chart():
     neg_sum = detail_df.loc[detail_df["TWD"] < 0, "TWD"].sum()
 
     s1, s2, s3 = st.columns(3)
-    s1.metric("總計", f"NT$ {total:,.0f}")
-    s2.metric("正資產", f"NT$ {pos_sum:,.0f}")
-    s3.metric("負債", f"NT$ {neg_sum:,.0f}", delta_color="off")
+    metric_card(s1, "總計", f"NT$ {total:,.0f}")
+    metric_card(s2, "正資產", f"NT$ {pos_sum:,.0f}")
+    metric_card(s3, "負債", f"NT$ {neg_sum:,.0f}", delta_color="off")
 
     # 表格(負數紅色)
     show_df = detail_df[
@@ -975,23 +972,17 @@ def _render_tab_combined():
     )
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric(
-        f"最新 ({monthly_total.index[-1]})",
-        f"NT$ {latest_total:,.0f}",
-    )
-    k2.metric(
-        "區間變化",
+    metric_card(k1, f"最新 ({monthly_total.index[-1]})",
+        f"NT$ {latest_total:,.0f}",)
+    metric_card(k2, "區間變化",
         f"NT$ {change:+,.0f}",
         delta=f"{(change / abs(first_total) * 100):+.1f}%"
-        if first_total != 0 else None,
-    )
-    k3.metric("平均月增", f"NT$ {avg_change:+,.0f}")
-    k4.metric(
-        "最高 / 最低",
+        if first_total != 0 else None,)
+    metric_card(k3, "平均月增", f"NT$ {avg_change:+,.0f}")
+    metric_card(k4, "最高 / 最低",
         f"{monthly_total.idxmax()}",
         delta=f"低點 {monthly_total.idxmin()}",
-        delta_color="off",
-    )
+        delta_color="off",)
 
     # 投資成本/損益(如果有)
     has_inv = (df_ranged["cost_TWD"] != 0).any()
@@ -1003,13 +994,11 @@ def _render_tab_combined():
         pnl = total_inv_value - total_cost
 
         i1, i2, i3 = st.columns(3)
-        i1.metric("投資成本(本月)", f"NT$ {total_cost:,.0f}")
-        i2.metric("投資現值(本月)", f"NT$ {total_inv_value:,.0f}")
-        i3.metric(
-            "未實現損益",
+        metric_card(i1, "投資成本(本月)", f"NT$ {total_cost:,.0f}")
+        metric_card(i2, "投資現值(本月)", f"NT$ {total_inv_value:,.0f}")
+        metric_card(i3, "未實現損益",
             f"NT$ {pnl:+,.0f}",
-            delta=f"{pnl / total_cost * 100:+.1f}%" if total_cost > 0 else None,
-        )
+            delta=f"{pnl / total_cost * 100:+.1f}%" if total_cost > 0 else None,)
 
     st.divider()
 
@@ -1119,9 +1108,9 @@ def _render_tab_combined():
     neg_sum = detail_df.loc[detail_df["TWD"] < 0, "TWD"].sum()
 
     s1, s2, s3 = st.columns(3)
-    s1.metric(f"{selected_ym} 共同總計", f"NT$ {total:,.0f}")
-    s2.metric("正資產", f"NT$ {pos_sum:,.0f}")
-    s3.metric("負債", f"NT$ {neg_sum:,.0f}", delta_color="off")
+    metric_card(s1, f"{selected_ym} 共同總計", f"NT$ {total:,.0f}")
+    metric_card(s2, "正資產", f"NT$ {pos_sum:,.0f}")
+    metric_card(s3, "負債", f"NT$ {neg_sum:,.0f}", delta_color="off")
 
     # 各人小計(本月)
     st.markdown("#### 👥 各人小計")
@@ -1133,12 +1122,10 @@ def _render_tab_combined():
     user_cols = st.columns(max(len(per_user_detail), 1))
     for i, (_, row) in enumerate(per_user_detail.iterrows()):
         pct = row["TWD"] / total * 100 if total != 0 else 0
-        user_cols[i].metric(
-            row["使用者"],
+        metric_card(user_cols[i], row["使用者"],
             f"NT$ {row['TWD']:,.0f}",
             delta=f"{pct:.0f}%" if total != 0 else None,
-            delta_color="off",
-        )
+            delta_color="off",)
 
     # 兩個圓餅
     st.markdown("#### 🥧 占比圖")
@@ -1466,8 +1453,8 @@ year,month,section,category_name,currency,exchange_rate,current_value,cost,notes
 
                 # 顯示驗證結果
                 c1, c2 = st.columns(2)
-                c1.metric("✅ 可匯入", len(ok_rows))
-                c2.metric("⏭️ 略過", len(skip_rows))
+                metric_card(c1, "✅ 可匯入", len(ok_rows))
+                metric_card(c2, "⏭️ 略過", len(skip_rows))
 
                 if skip_rows:
                     with st.expander(f"⚠️ {len(skip_rows)} 筆被略過(展開看原因)"):

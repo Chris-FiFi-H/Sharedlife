@@ -297,3 +297,65 @@ def render_sidebar():
         if st.button("登出", use_container_width=True):
             logout()
             st.switch_page("app.py")
+
+
+def inject_metric_card_css():
+    """注入 metric_card 的 CSS。每個 page 需要呼叫一次。"""
+    if st.session_state.get("_metric_css_injected"):
+        return
+    st.markdown("""
+<style>
+.sl-metric {
+    padding: 0.5em 0.25em;
+    line-height: 1.2;
+}
+.sl-metric-label {
+    font-size: 0.85em;
+    opacity: 0.7;
+    margin-bottom: 4px;
+}
+.sl-metric-value {
+    font-size: 1.5em;
+    font-weight: 600;
+    line-height: 1.2;
+}
+.sl-metric-delta-pos { color: #10b981; font-size: 0.85em; margin-top: 2px; }
+.sl-metric-delta-neg { color: #ef4444; font-size: 0.85em; margin-top: 2px; }
+.sl-metric-delta-off { opacity: 0.7; font-size: 0.85em; margin-top: 2px; }
+</style>
+""", unsafe_allow_html=True)
+    st.session_state._metric_css_injected = True
+
+
+def metric_card(container, label, value, delta=None, delta_color="normal"):
+    """
+    取代 st.metric 的自製卡片(繞開 iOS Safari module 載入問題)。
+
+    - container: 要塞到哪個 column / container(可以是 st 本身)
+    - label: 標題
+    - value: 主數值字串
+    - delta: 變化量字串(可選)
+    - delta_color: "normal"(自動正綠負紅) / "off"(灰色)
+    """
+    delta_html = ""
+    if delta is not None and str(delta) != "":
+        delta_str = str(delta)
+        if delta_color == "off":
+            delta_class = "sl-metric-delta-off"
+        else:
+            # 純文字 delta(像「低點 2024-03」)用灰色
+            if delta_str.startswith("低點") or delta_str.startswith("高點"):
+                delta_class = "sl-metric-delta-off"
+            else:
+                # 判斷正負
+                stripped = delta_str.lstrip("+-").strip()
+                is_neg = delta_str.startswith("-")
+                delta_class = "sl-metric-delta-neg" if is_neg else "sl-metric-delta-pos"
+        delta_html = f'<div class="{delta_class}">{delta_str}</div>'
+
+    html = f'''<div class="sl-metric">
+<div class="sl-metric-label">{label}</div>
+<div class="sl-metric-value">{value}</div>
+{delta_html}
+</div>'''
+    container.markdown(html, unsafe_allow_html=True)

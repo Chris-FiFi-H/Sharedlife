@@ -5,6 +5,8 @@ import streamlit as st
 import pandas as pd
 from datetime import date, timedelta
 from utils import (
+    metric_card,
+    inject_metric_card_css,
     get_supabase,
     require_login,
     render_sidebar,
@@ -16,6 +18,7 @@ from utils import (
 st.set_page_config(page_title="公開總覽", page_icon="🌐", layout="wide")
 
 require_login()
+inject_metric_card_css()
 render_sidebar()
 
 st.title("🌐 公開總覽")
@@ -85,9 +88,9 @@ with tab_tx:
         income = df.loc[df["type"] == "income", "amount"].sum()
         expense = df.loc[df["type"] == "expense", "amount"].sum()
         c1, c2, c3 = st.columns(3)
-        c1.metric("總收入", f"${income:,.0f}")
-        c2.metric("總支出", f"${expense:,.0f}")
-        c3.metric("淨額", f"${income - expense:,.0f}")
+        metric_card(c1, "總收入", f"${income:,.0f}")
+        metric_card(c2, "總支出", f"${expense:,.0f}")
+        metric_card(c3, "淨額", f"${income - expense:,.0f}")
     else:
         st.info("這個範圍沒有記錄")
 
