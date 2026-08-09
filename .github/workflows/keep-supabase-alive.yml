@@ -1,0 +1,53 @@
+name: Keep Supabase Alive
+
+# 每天打一下 Supabase,避免 7 天閒置被暫停
+# 設定步驟:
+# 1. 在 GitHub repo → Settings → Secrets and variables → Actions
+#    加入 2 個 secret:
+#      - SUPABASE_URL       (例:https://xxxxx.supabase.co,Supabase Dashboard → Settings → API)
+#      - SUPABASE_ANON_KEY  (anon public key,同上頁面)
+# 2. 把這份檔案推上 GitHub
+# 3. 完成,什麼都不用做了
+
+on:
+  schedule:
+    # 每天 UTC 03:00 跑(= 台灣時間 11:00)
+    # cron 用 UTC,Supabase 計算閒置也是 UTC,選大白天比較直覺
+    - cron: '0 3 * * *'
+  # 也可在 GitHub Actions 頁面手動觸發測試
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "❌ Secrets 沒設定:請到 repo Settings → Secrets 加 SUPABASE_URL 與 SUPABASE_ANON_KEY"
+            exit 1
+          fi
+
+          echo "🔔 Pinging Supabase at $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+
+          # 打 profiles 表(每個帳號註冊都會有 row,確保表存在且能讀)
+          # 用 --fail-with-body 讓 4xx/5xx 時也印出回應,方便除錯
+          HTTP_CODE=$(curl -s -o /tmp/resp.txt -w "%{http_code}" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1")
+
+          echo "HTTP $HTTP_CODE"
+          echo "Response:"
+          cat /tmp/resp.txt
+          echo ""
+
+          if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
+            echo "✅ Supabase 還活著(計時器已重置)"
+          else
+            echo "❌ Ping 失敗,HTTP $HTTP_CODE"
+            exit 1
+          fi
