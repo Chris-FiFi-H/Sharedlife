@@ -2,19 +2,57 @@
 
 一個給 2-3 人小團體用的記帳 + 日誌共用 Web App。
 
-**功能**
-- 多使用者註冊/登入
-- 個人記帳(收入/支出、分類、備註、日期)
-- 個人日誌(編輯、刪除)
-- 公開頁面看所有人的記錄(可依使用者篩選)
-- 圖表分析(時間趨勢、月度比較、分類圓餅、累計結餘、使用者比較)
-- 手機版自動適配
+## 系統架構
 
-**技術組合**
-- Python + [Streamlit](https://streamlit.io/)(前端 + 後端邏輯一份檔案搞定)
-- [Supabase](https://supabase.com/)(資料庫 + 登入系統)
-- [Plotly](https://plotly.com/python/)(互動式圖表)
-- 部署平台:[Streamlit Community Cloud](https://share.streamlit.io/) — 全部免費
+```mermaid
+flowchart LR
+    member["成員瀏覽器"]
+    subgraph streamlit["Streamlit 應用程式"]
+        home["app.py<br/>Email／密碼登入與註冊"]
+        pages["pages/<br/>六個功能頁與應用邏輯"]
+        utils["utils.py<br/>登入狀態與 Supabase client"]
+        charts["pandas + Plotly<br/>資料彙總與互動圖表"]
+        home --> utils
+        pages --> utils
+        pages --> charts
+    end
+    subgraph supabase["Supabase"]
+        auth["Auth<br/>帳號與工作階段"]
+        api["REST API"]
+        db[("PostgreSQL + RLS<br/>個人資料、記帳、日誌、資產、固定收支")]
+        auth -->|註冊時建立個人資料| db
+        api --> db
+    end
+    actions["GitHub Actions<br/>每日保活排程"]
+    member --> home
+    member --> pages
+    utils --> auth
+    utils -->|帶入登入憑證存取資料| api
+    actions -.->|查詢 profiles| api
+```
+
+部署說明以 [Streamlit Community Cloud](https://share.streamlit.io/) 為例。GitHub Actions 的保活排程獨立於使用者登入流程。
+
+## 功能地圖
+
+```mermaid
+flowchart TB
+    home["登入首頁<br/>註冊、登入與登出"]
+    home --> ledger["我的記帳<br/>新增、刪除、日期篩選與收支摘要"]
+    home --> journal["我的日誌<br/>新增、編輯與刪除"]
+    home --> overview["公開總覽<br/>登入後瀏覽成員記帳、日誌與統計"]
+    home --> analysis["圖表分析<br/>每日與月度趨勢、支出分類、成員比較與累計結餘"]
+    home --> assets["資產模板"]
+    home --> forecast["收支與預測"]
+    assets --> monthly["本月資產<br/>多幣別、投資成本與帶入上月資料"]
+    assets --> tracking["資產走勢與共同資產"]
+    assets --> io["CSV 匯入匯出與類別管理"]
+    forecast --> flows["收支設定<br/>固定收入、投資與支出"]
+    forecast --> comparison["實際與預期<br/>比較資產變化與預期儲蓄"]
+    forecast --> projection["資產試算<br/>1–30 年、報酬率與通膨情境"]
+```
+
+「圖表分析」使用逐筆記帳資料，「收支與預測」使用月度資產快照與固定收支設定。月度快照在「資產模板」填寫。
 
 ---
 
@@ -34,9 +72,11 @@
 
 1. 在左側選單點 **SQL Editor**(那個 `</>` 圖示)
 2. 點 **"New query"**
-3. 把整份 `supabase_schema.sql` 的內容複製貼上
+3. 新專案先貼上 `supabase_schema_ALL.sql`，建立基本資料表與資產表
 4. 右下角點 **"Run"**(或 Ctrl+Enter)
-5. 看到下面顯示「Success」就成功了
+5. 再用一個新查詢執行 `supabase_schema_v6.sql`，建立「收支與預測」使用的固定收支表
+
+> 資產類別管理有「指定成員」分享介面。這個功能另需 `asset_categories.visibility` 欄位、`asset_category_shares` 資料表與相應的 RLS 規則。repo 內的 SQL 提供公開／私人設定，尚未包含指定分享的完整建表與權限設定。
 
 ### 3. 關掉 email 確認(2-3 人小團體建議關)
 
@@ -188,11 +228,16 @@ accounting_journal_app/
 │   ├── 1_💰_我的記帳.py
 │   ├── 2_📔_我的日誌.py
 │   ├── 3_🌐_公開總覽.py
-│   └── 4_📊_圖表分析.py
+│   ├── 4_📊_圖表分析.py
+│   ├── 5_📋_資產模板.py
+│   └── 6_💼_收支與預測.py
 ├── .streamlit/
 │   ├── secrets.toml.example      ← 設定範本
 │   └── secrets.toml              ← 你自己的設定(.gitignore 會擋)
-├── supabase_schema.sql           ← 資料庫建表 SQL
+├── supabase_schema_ALL.sql       ← 基本資料表與資產表（合併 v1–v3）
+├── supabase_schema_v6.sql        ← 固定收支資料表
+├── .github/workflows/
+│   └── keep-supabase-alive.yml    ← Supabase 保活排程
 ├── requirements.txt              ← Python 套件清單
 ├── .gitignore
 └── README.md
