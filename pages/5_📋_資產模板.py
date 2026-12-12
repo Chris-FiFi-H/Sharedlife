@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from datetime import date
+from asset_storage import replace_monthly_assets
 from utils import (
     get_supabase,
     get_current_user,
@@ -687,11 +688,7 @@ def _render_tab_monthly():
     with save_col:
         if st.button("💾 儲存本月資料", type="primary", use_container_width=True):
             try:
-                client = get_supabase()
-                client.table("monthly_assets").delete().eq("user_id", me["id"]).eq(
-                    "year", year
-                ).eq("month", month).execute()
-                client.table("monthly_assets").insert(pending_rows).execute()
+                replace_monthly_assets(get_supabase(), pending_rows)
                 st.success(f"已儲存 {year} 年 {month:02d} 月資料 ✅")
             except Exception as e:
                 st.error(f"儲存失敗:{e}")
@@ -1647,15 +1644,7 @@ year,month,section,category_name,currency,exchange_rate,current_value,cost,notes
                             skipped_existing = 0
 
                             if mode == "replace_month":
-                                # 把要寫入的 (year, month) 找出來,先 delete
-                                ym_set = {(r["year"], r["month"]) for r in ok_rows}
-                                for y, m in ym_set:
-                                    client.table("monthly_assets").delete().eq(
-                                        "user_id", me["id"]
-                                    ).eq("year", y).eq("month", m).execute()
-                                # 再批次 insert
-                                client.table("monthly_assets").insert(ok_rows).execute()
-                                inserted = len(ok_rows)
+                                inserted = replace_monthly_assets(client, ok_rows)
                             else:
                                 # upsert / skip 模式:逐筆檢查
                                 for r in ok_rows:
