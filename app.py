@@ -22,12 +22,13 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-if st.query_params.get("view") == "tg":
+if st.query_params.get("view") in ("tg", "charts"):
     from pathlib import Path
     import re
     endpoint = st.secrets["SUPABASE_URL"].rstrip("/")
     if re.fullmatch(r"https://[a-z0-9]+[.]supabase[.]co", endpoint):
-        template = Path(__file__).with_name("telegram").joinpath("assets.html").read_text(encoding="utf-8")
+        filename = "charts.html" if st.query_params.get("view") == "charts" else "assets.html"
+        template = Path(__file__).with_name("telegram").joinpath(filename).read_text(encoding="utf-8")
         st.html(template.replace("__FUNCTION_URL__", endpoint + "/functions/v1/telegram-ledger"),
                 unsafe_allow_javascript=True)
     st.link_button("使用 Sharedlife 網站登入", "https://sharedlife-fifi.streamlit.app/?view=monthly")
