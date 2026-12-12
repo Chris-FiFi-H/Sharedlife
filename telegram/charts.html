@@ -1,0 +1,130 @@
+<section id="sl-charts" lang="zh-Hant">
+<header>Sharedlife　／　財務總覽</header>
+<nav><button aria-label="上月">‹</button><input type="month" aria-label="月份"><button aria-label="下月">›</button></nav>
+<p role="status">正在驗證 Telegram…</p>
+<div class="hero"></div>
+<div class="tabs"></div>
+<div class="plot"></div>
+</section>
+<style>
+#sl-charts{max-width:640px;margin:auto;font:16px/1.55 system-ui,sans-serif;--leaf:#11795e;--gold:#d69038}
+#sl-charts header{font-weight:bold;font-size:20px}
+#sl-charts nav,#sl-charts .tabs,#sl-charts .pair{display:flex;gap:6px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:12px 0}
+#sl-charts button,#sl-charts input{background:transparent;color:inherit;min-height:44px;border:1px solid #83988f80;border-radius:12px;font:inherit;padding:7px 12px;min-width:0;flex:1}
+#sl-charts input{flex:3}
+#sl-charts button{cursor:pointer;white-space:nowrap}
+#sl-charts button:disabled{opacity:.4}
+#sl-charts .tabs button{flex:1 0 28%;padding:7px 2px;font-size:15px}
+#sl-charts button[aria-pressed=true]{background:var(--leaf);color:white}
+#sl-charts .hero:not(:empty){background:#103c36;color:#fff;padding:18px;border-radius:18px;white-space:pre-line}
+#sl-charts strong{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+#sl-charts .bar{height:10px;border-radius:6px;background:#819c9128;margin-bottom:8px}
+#sl-charts .bar span{display:block;height:100%;border-radius:6px}
+#sl-charts .ring{width:145px;height:145px;margin:18px auto;border-radius:50%;mask:radial-gradient(circle,transparent 47%,black 48%)}
+#sl-charts .pair{font-size:14px;overflow-wrap:anywhere;margin-bottom:4px}
+#sl-charts .columns{display:flex;height:150px;align-items:end;gap:2px;margin:20px 0 8px}
+#sl-charts .columns button{min-height:0;padding:0;border:0;background:var(--leaf);border-radius:4px 4px 0 0;height:100%;flex:1}
+#sl-charts .columns button:focus{outline:2px solid var(--gold)}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('sl-charts')
+if(!root||root.dataset.ready)return
+root.dataset.ready='1'
+const el=s=>root.querySelector(s),status=el('p'),hero=el('.hero'),plot=el('.plot'),tabs=el('.tabs'),picker=el('input')
+const [prev,next]=root.querySelectorAll('nav button')
+const init=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')
+const fmt=n=>n==null?'未填':n.toLocaleString('zh-TW',{maximumFractionDigits:2})
+function add(parent,tag,text='',cls=''){
+ const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n
+}
+let data,view='消費分布',span=6
+const colors=['#13816c','#d69038','#5582ca','#aa6a98','#73953a','#97734e']
+function draw(){
+ const {months,days,categories,assets,previous,previousEnd,debt,end}=data
+ const m=months.at(-1),balance=m.income-m.expense
+ hero.textContent='本月結餘 · NT$'
+ add(hero,'strong',fmt(balance))
+ add(hero,'div','收入 '+fmt(m.income)+'　支出 '+fmt(m.expense)+'\n儲蓄率 '+(m.income?(balance/m.income*100).toFixed(1)+'%':'—')+'　淨資產 '+fmt(m.net))
+ plot.replaceChildren();tabs.replaceChildren()
+ for(const name of ['消費分布','每日支出','月份比較','收支趨勢','資產成長','資產配置']){
+ const b=add(tabs,'button',name);b.setAttribute('aria-pressed',String(name===view));b.onclick=()=>{view=name;draw()}
+ }
+ function bar(label,v,max,color=colors[0],extra=''){
+ const line=add(plot,'div','','pair');add(line,'b',label);add(line,'span',fmt(v)+extra)
+ const fill=add(add(plot,'div','','bar'),'span')
+ fill.style.width=(max?Math.abs(v)/max*100:0)+'%';fill.style.background=color
+ }
+ if(view==='消費分布'||view==='資產配置'){
+ const flow=view==='消費分布'
+ const entries=(flow?categories:assets).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1])
+ const sum=entries.reduce((s,x)=>s+x[1],0)
+ if(!flow)add(plot,'p','正資產 '+fmt(sum)+'　負債 '+fmt(debt)+'　占比只計正資產')
+ if(!sum){add(plot,'p',flow?'當月沒有支出':'當月沒有正資產紀錄');return}
+ const ring=add(plot,'div','','ring'),stops=[]
+ let offset=0
+ entries.forEach(([k,v],i)=>{
+ const color=colors[i%colors.length],percent=v/sum*100
+ stops.push(color+' '+offset+'% '+(offset+percent)+'%');offset+=percent
+ bar(k,v,sum,color,' · '+percent.toFixed(1)+'%')
+ })
+ ring.style.background='conic-gradient('+stops.join(',')+')'
+ }else if(view==='每日支出'){
+ const max=Math.max(...days)
+ if(!max){add(plot,'p','當月沒有支出');return}
+ const detail=add(plot,'b'),cols=add(plot,'div','','columns')
+ days.forEach((v,i)=>{
+ const text=(i+1)+' 日 · NT$ '+fmt(v),b=add(cols,'button')
+ b.setAttribute('aria-label',text)
+ b.style.background='linear-gradient(to top,#13816c '+(v/max*100)+'%,#819c9118 0)'
+ b.onclick=()=>{detail.textContent=text}
+ if(i===days.indexOf(max))detail.textContent='最高支出 '+text
+ })
+ add(plot,'small','1 日 → '+days.length+' 日 · 點選長條看當日金額')
+ }else if(view==='月份比較'){
+ const max=Math.max(previous,m.expense)
+ bar(months[10].month+' 至 '+previousEnd+' 日',previous,max,colors[1])
+ bar(m.month+' 至 '+end.slice(-2)+' 日',m.expense,max)
+ add(plot,'p','支出差額 NT$ '+fmt(m.expense-previous))
+ }else{
+ const controls=add(plot,'div','','pair')
+ for(const n of [6,12]){
+ const b=add(controls,'button',n+' 個月');b.setAttribute('aria-pressed',String(n===span));b.onclick=()=>{span=n;draw()}
+ }
+ const series=months.slice(-span)
+ if(view==='資產成長'){
+ const max=Math.max(...series.map(r=>Math.abs(r.net)))
+ for(const r of series)bar(r.month,r.net,max,r.net<0?'#bf5757':colors[0])
+ }else{
+ const max=Math.max(...series.flatMap(r=>[r.income,r.expense]))
+ for(const r of series){
+ bar(r.month+' 收入',r.income,max);bar('支出',r.expense,max,colors[1])
+ }
+ }
+ }
+}
+async function load(target){
+ prev.disabled=next.disabled=picker.disabled=true
+ if(!init){status.textContent='請從 Telegram 私聊開啟互動儀表板。';return}
+ status.textContent='載入中…'
+ try{
+ const res=await fetch('__FUNCTION_URL__?mini=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init,target,dashboard:true}),cache:'no-store',credentials:'omit',redirect:'error'})
+ if(!res.ok)throw Error()
+ data=await res.json()
+ picker.max=data.today.slice(0,7);picker.value=data.period
+ status.textContent='收支截至 '+data.end+' · 資產按月 · 金額為台幣'
+ draw()
+ }catch{
+ picker.value=data?.period||''
+ status.textContent='載入失敗，請從 Telegram 重新開啟。'
+ }finally{
+ picker.disabled=false;prev.disabled=!data||picker.value==='1900-01';next.disabled=!data||picker.value>=picker.max
+ }
+}
+picker.min='1900-01'
+picker.onchange=()=>picker.value&&picker.validity.valid?load(picker.value):picker.value=data?.period||''
+prev.onclick=()=>{picker.stepDown();load(picker.value)}
+next.onclick=()=>{picker.stepUp();load(picker.value)}
+load(null)
+})()
+</script>
