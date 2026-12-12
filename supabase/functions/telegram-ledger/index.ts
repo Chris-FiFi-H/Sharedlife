@@ -215,10 +215,13 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   }
 
   const keys = (...keyboard: string[][]) => ({ keyboard, resize_keyboard: true });
-  const menu = keys(["快速記帳", "收支查詢"], ["資產管理", "記帳說明"]);
+  const menu = keys(["✍️ 快速記帳", "📊 財務總覽"], ["🔍 收支查詢", "💰 資產管理"], [
+    "🍩 消費分布",
+    "📖 記帳說明",
+  ]);
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
-  const cmd = String(m.text ?? "").trim();
+  const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📖) /, "");
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: env.BOT_TZ || "Asia/Taipei" })
     .format(new Date(m.date * 1000));
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -325,6 +328,50 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   };
   const back = ["功能選單"];
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
+
+  if (/^(財務總覽|消費分布)(?: |$)/.test(cmd)) {
+    const target = cmd.split(/ +/)[1] || day.slice(0, 7);
+    if (!/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(target) || target > day.slice(0, 7)) {
+      return reply("請輸入已開始的月份，例如「財務總覽 2026-11」。");
+    }
+    try {
+      const end = target === day.slice(0, 7) ? day : iso(Date.UTC(+target.slice(0, 4), +target.slice(5), 0));
+      const flows = await read(
+        "transactions",
+        "select=amount,category,type,transaction_date&order=id&transaction_date=gte." + target +
+          "-01&transaction_date=lte." + end,
+      );
+      const categories = new Map<string, number>();
+      let income = 0, expense = 0;
+      for (const r of flows) {
+        if (r.type === "income") income += +r.amount;
+        if (r.type !== "expense") continue;
+        expense += +r.amount;
+        const k = r.category || "未分類";
+        categories.set(k, (categories.get(k) || 0) + +r.amount);
+      }
+      const lines = ["📊 " + target + " · 截至 " + end.slice(-2) + " 日 · NT$"];
+      if (cmd.startsWith("財務總覽")) {
+        lines.push(
+          "收入 " + money(income) + "　支出 " + money(expense),
+          "結餘 " + money(income - expense) + "　儲蓄率 " +
+            (income > 0 ? ((income - expense) * 100 / income).toFixed(1) + "%" : "—"),
+        );
+      }
+      lines.push("", expense ? "🍩 支出分布" : "本月還沒有支出");
+      for (const [k, v] of [...categories].sort((a, b) => b[1] - a[1])) {
+        if (expense > 0) {
+          lines.push(
+            k + " " + money(v) + "  " + (v * 100 / expense).toFixed(1) + "%\n" +
+              "▰".repeat(Math.min(12, Math.max(1, Math.round(12 * v / expense)))),
+          );
+        }
+      }
+      return reply(lines.join("\n"));
+    } catch {
+      return reply("讀取失敗，請稍後再試。");
+    }
+  }
   if (cmd === "收支查詢") {
     return reply(
       "選擇報表，或輸入「搜尋 午餐」。",

@@ -227,7 +227,7 @@ for (
   ]
 ) assert.equal(dated(bad), null, bad);
 const buttons = async (text) => (await query(text, [])).reply_markup.keyboard.flat();
-assert.ok((await buttons("/start")).includes("快速記帳"));
+assert.ok((await buttons("/start")).includes("✍️ 快速記帳"));
 assert.ok((await buttons("收支查詢")).includes("搜尋帳目"));
 assert.ok((await buttons("資產管理")).includes("更新本月資產"));
 for (const label of (await buttons("快速記帳")).slice(0, -1)) {
@@ -246,3 +246,13 @@ for (const text of ["搜尋 午餐", "搜尋 2026-11-15", "最近10筆"]) {
 }
 assert.match((await query("搜尋 2026-02-30", sample)).text, /有效日期/);
 assert.match((await query("搜尋 *,id.eq.9", sample)).text, /查品項/);
+const flowTest = [{ type: "income", amount: "100", transaction_date: "1970-01-01" }, {
+  type: "expense",
+  amount: "30",
+  category: "飲食",
+  transaction_date: "1970-01-01",
+}];
+assert.match((await query("📊 財務總覽", flowTest)).text, /儲蓄率 70.0%/);
+assert.match((await query("🍩 消費分布", flowTest)).text, /飲食 30  100.0%/);
+assert.match((await query("財務總覽", [])).text, /儲蓄率 —/);
+assert.match((await query("財務總覽 2026-13", [])).text, /月份/);
