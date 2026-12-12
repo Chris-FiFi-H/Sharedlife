@@ -430,7 +430,71 @@ export async function monthly(read: Reader, p: string, day: string, reminder = f
   lines.push("補登後請按重新結算。歷史查詢可輸入「11月月報」或「月報 2026-11」。");
   return { text: lines.join("\n").slice(0, 3900), reply_markup: buttons };
 }
+export async function dispatchMonthly(req: Request, env: Record<string, string>, send: typeof fetch) {
+  const done = (status: number) => new Response(null, { status });
+  if (req.method !== "POST") return done(405);
+  try {
+    const { ticket } = await req.json();
+    if (typeof ticket !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(ticket)) {
+      return done(403);
+    }
+    const key = env.SUPABASE_SERVICE_ROLE_KEY,
+      owner = env.TELEGRAM_OWNER_ID,
+      token = env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!/^9167180377:[a-zA-Z0-9_-]{25,}$/.test(token || "") || !/^[1-9]\d{0,15}$/.test(owner) || !key) {
+      return done(503);
+    }
+    const base = env.SUPABASE_URL + "/rest/v1/telegram_monthly_jobs?ticket=eq." + ticket;
+    async function job(from: string, to?: string) {
+      const res = await send(
+        base + "&state=eq." + from + "&select=period,kind" + (from === "pending" ? "&expires=gt.now" : ""),
+        {
+          method: to ? "PATCH" : "GET",
+          headers: {
+            apikey: key,
+            Authorization: "Bearer " + key,
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: to ? JSON.stringify({ state: to }) : undefined,
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+      if (!res.ok) throw Error();
+      return (await res.json())[0];
+    }
+    const task = await job("pending");
+    if (!task) return done(403);
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date());
+    if (!validMonth(task.period, today)) return done(400);
+    const message = await monthly(reader(env, send), task.period, today, task.kind === "reminder");
+    if (!await job("pending", "sending")) return done(204);
+    let state = "unknown";
+    try {
+      const res = await send("https://api.telegram.org/bot" + token + "/sendMessage", {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...message,
+          chat_id: owner,
+          protect_content: true,
+          link_preview_options: { is_disabled: true },
+        }),
+      });
+      const out = await res.json();
+      if (res.ok && out.ok === true) state = "sent";
+      else if (out.ok === false && res.status >= 400 && res.status < 500) state = "pending";
+    } catch { /* Delivery may have succeeded. Avoid duplicate pushes. */ }
+    await job("sending", state);
+    return done(state === "sent" ? 204 : 502);
+  } catch {
+    return done(503);
+  }
+}
 export async function handle(req: Request, env: Record<string, string>, send = fetch) {
+  if (new URL(req.url).searchParams.get("monthly") === "1") return dispatchMonthly(req, env, send);
   if (new URL(req.url).searchParams.get("mini") === "1") return mini(req, env, send);
   if (req.method !== "POST") return new Response(null, { status: 405 });
   const secret = env.TELEGRAM_WEBHOOK_SECRET;
@@ -554,7 +618,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const back = ["功能選單"];
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
-  if (/月報|重新結算|^月報|^\d{1,2}月報/.test(cmd)) {
+  if (/^(?:(?:財務|本月|上月|\d{1,2}月?)?月報|重新結算)/.test(cmd)) {
     const p = reportPeriod(cmd, day);
     if (!p) return reply("請輸入「月報 2026-11」查詢已開始的月份。");
     try {
