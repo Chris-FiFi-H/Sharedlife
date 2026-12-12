@@ -14,7 +14,8 @@ export function parse(text: string) {
   if (
     !match || Number(match[2]) <= 0 || !/[\p{L}]/u.test(match[1]) ||
     /[+.,\-\/，。:]$/.test(match[1].trim()) ||
-    /^(搜尋|查詢|修改|撤銷|確認|放棄操作|取消|最近|本月|上月|更新|轉帳)/.test(match[1])
+    /^(搜尋|查詢|修改|撤銷|確認|每日支出|月份比較|收支趨勢|資產成長|資產配置|財務總覽|消費分布|放棄操作|取消|最近|本月|上月|更新|轉帳)/
+      .test(match[1])
   ) return null;
   const incoming = /^(收入|薪水|獎金|禮金)/.test(match[1]);
   const memo = match[1].replace(/^(收入|支出)\s*/, "") || match[1];
@@ -142,6 +143,107 @@ async function assets(
   if (!r.ok) throw Error();
   return r.json();
 }
+type Row = Record<string, any>;
+function reader(env: Record<string, string>, send: typeof fetch) {
+  const member = env.SHAREDLIFE_USER_ID,
+    key = env.SUPABASE_SERVICE_ROLE_KEY,
+    base = env.SUPABASE_URL + "/rest/v1/";
+  if (!member || !key) throw Error();
+  const read = async (table: string, query: string, limit = 0) => {
+    const rows: Row[] = [];
+    for (;;) {
+      const res = await send(
+        base + table + "?user_id=eq." + encodeURIComponent(member) + "&" + query +
+          "&limit=" + (limit || 500) + "&offset=" + rows.length,
+        {
+          headers: { apikey: key, Authorization: "Bearer " + key, Prefer: "count=exact" },
+          signal: AbortSignal.timeout(6000),
+        },
+      );
+      if (!res.ok) throw Error();
+      const part = await res.json();
+      if (!Array.isArray(part)) throw Error();
+      rows.push(...part);
+      const count = Number(res.headers.get("content-range")?.split("/")[1]);
+      if (limit || rows.length >= count || part.length < 500 && !Number.isFinite(count)) return rows;
+      if (!part.length || rows.length >= 50000) throw Error();
+    }
+  };
+  return read;
+}
+const validMonth = (p: string, t: string) => /^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(p) && p <= t.slice(0, 7);
+type Reader = ReturnType<typeof reader>;
+export async function charts(read: Reader, period: string, today: string, scope = "all") {
+  const date = (offset: number, d = 1) =>
+    new Date(Date.UTC(+period.slice(0, 4), +period.slice(5) - 1 + offset, d)).toISOString().slice(0, 10);
+  const end = period === today.slice(0, 7) ? today : date(1, 0);
+  const months = Array.from(
+    { length: 12 },
+    (_, i) => ({ month: date(i - 11).slice(0, 7), income: 0, expense: 0, net: null as number | null }),
+  );
+  const days = Array.from({ length: +end.slice(-2) }, () => 0);
+  const categories = new Map<string, number>(), assets = new Map<string, number>();
+  const previousEnd = period === today.slice(0, 7)
+    ? Math.min(days.length, +date(0, 0).slice(-2))
+    : +date(0, 0).slice(-2);
+  let previous = 0, debt = 0;
+  if (scope !== "assets") {
+    const flows = await read(
+      "transactions",
+      "select=transaction_date,type,category,amount&order=id&transaction_date=gte." + date(-11) +
+        "&transaction_date=lte." + end,
+    );
+    for (const r of flows) {
+      const row = months.find((m) => m.month === r.transaction_date.slice(0, 7));
+      if (!row) continue;
+      const d = +r.transaction_date.slice(-2);
+      if (r.type === "income") row.income += +r.amount;
+      if (r.type !== "expense") continue;
+      row.expense += +r.amount;
+      if (row === months[10] && d <= previousEnd) previous += +r.amount;
+      if (row !== months[11] || d > days.length) continue;
+      days[d - 1] += +r.amount;
+      const k = r.category || "未分類";
+      categories.set(k, (categories.get(k) || 0) + +r.amount);
+    }
+  }
+  if (scope !== "flows") {
+    const data = await read(
+      "monthly_assets",
+      "select=year,month,current_value,exchange_rate,currency,asset_categories(section)&order=id&year=gte." +
+        date(-11).slice(0, 4) + "&year=lte." + period.slice(0, 4),
+    );
+    for (const r of data) {
+      const row = months.find((m) => m.month === r.year + "-" + String(r.month).padStart(2, "0"));
+      if (!row || r.current_value == null) continue;
+      if (r.currency === "USD" && !(r.exchange_rate > 0)) throw Error("匯率缺漏");
+      const value = +r.current_value * (r.currency === "USD" ? +r.exchange_rate : 1);
+      row.net = (row.net ?? 0) + value;
+      if (row !== months[11]) continue;
+      if (value < 0) {
+        debt -= value;
+        continue;
+      }
+      const key = new Map([["bank", "銀行存款"], ["investment", "證券／投資"], ["credit_card", "信用卡"], [
+        "other",
+        "其他資產",
+      ]]).get(r.asset_categories?.section) || "其他資產";
+      assets.set(key, (assets.get(key) || 0) + value);
+    }
+  }
+  return {
+    period,
+    today,
+    end,
+    months,
+    days,
+    previous,
+    previousEnd,
+    debt,
+    categories: [...categories],
+    assets: [...assets],
+  };
+}
 async function mini(req: Request, env: Record<string, string>, send: typeof fetch) {
   const headers = {
     "Access-Control-Allow-Origin": origin,
@@ -216,12 +318,12 @@ export async function handle(req: Request, env: Record<string, string>, send = f
 
   const keys = (...keyboard: string[][]) => ({ keyboard, resize_keyboard: true });
   const menu = keys(["✍️ 快速記帳", "📊 財務總覽"], ["🔍 收支查詢", "💰 資產管理"], [
-    "🍩 消費分布",
+    "📈 統計圖表",
     "📖 記帳說明",
   ]);
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
-  const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📖) /, "");
+  const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📈|📖) /, "");
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: env.BOT_TZ || "Asia/Taipei" })
     .format(new Date(m.date * 1000));
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -231,26 +333,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
   const money = (n: number) => n.toLocaleString("zh-TW", { maximumFractionDigits: 2 });
   type Row = Record<string, any>;
-  const read = async (table: string, query: string, limit = 0) => {
-    const rows: Row[] = [];
-    for (;;) {
-      const res = await send(
-        base + table + "?user_id=eq." + encodeURIComponent(member) + "&" + query +
-          "&limit=" + (limit || 500) + "&offset=" + rows.length,
-        {
-          headers: { apikey: key, Authorization: "Bearer " + key, Prefer: "count=exact" },
-          signal: AbortSignal.timeout(6000),
-        },
-      );
-      if (!res.ok) throw Error();
-      const part = await res.json();
-      if (!Array.isArray(part)) throw Error();
-      rows.push(...part);
-      const count = Number(res.headers.get("content-range")?.split("/")[1]);
-      if (limit || rows.length >= count || part.length < 500 && !Number.isFinite(count)) return rows;
-      if (!part.length || rows.length >= 50000) throw Error();
-    }
-  };
+  const read = reader(env, send);
   const line = (r: Row) =>
     [
       r.transaction_date,
@@ -329,6 +412,74 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const back = ["功能選單"];
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
+  if (cmd === "統計圖表") {
+    return reply(
+      "選擇圖表，或輸入「每日支出 2026-11」指定月份。",
+      keys(["消費分布", "每日支出"], ["月份比較", "收支趨勢"], ["資產成長", "資產配置"], ["功能選單"]),
+    );
+  }
+  const chart = /^(每日支出|月份比較|收支趨勢|資產成長|資產配置)(?: (.*))?$/.exec(cmd);
+  if (chart) {
+    const [, name, p = day.slice(0, 7)] = chart;
+    if (!validMonth(p, day)) return reply("請指定已開始的月份，例如 2026-11。");
+    try {
+      const { months, days, previous, previousEnd, debt, assets, end } = await charts(
+        read,
+        p,
+        day,
+        name.startsWith("資產") ? "assets" : "flows",
+      );
+      const current = months[11];
+      const lines = [name + " · " + p + " · NT$"];
+      function bars(values: [string, number | null][]) {
+        const max = Math.max(1, ...values.map(([, v]) => Math.abs(v ?? 0)));
+        for (const [k, v] of values) {
+          lines.push(
+            k + "  " +
+              (v === null
+                ? "未填"
+                : money(v) + (v ? " " + "▰".repeat(Math.max(1, Math.round(Math.abs(v) / max * 10))) : "")),
+          );
+        }
+      }
+      if (name === "每日支出") bars(days.map((v, i) => [i + 1 + "日", v]));
+      if (name === "月份比較") {
+        bars([[months[10].month + " 至 " + previousEnd + " 日", previous], [
+          p + " 至 " + end.slice(-2) + " 日",
+          current.expense,
+        ]]);
+        lines.push("支出差額 " + money(current.expense - previous));
+      }
+      if (name === "收支趨勢") {
+        lines.push("月份 ｜ 收入 ／ 支出 ｜ 儲蓄率");
+        for (const m of months) {
+          lines.push(
+            m.month + " ｜ " + money(m.income) + " ／ " + money(m.expense) + " ｜ " +
+              (m.income ? ((1 - m.expense / m.income) * 100).toFixed(1) + "%" : "—"),
+          );
+        }
+      }
+      if (name === "資產成長") bars(months.map((m) => [m.month, m.net]));
+      if (name === "資產配置") {
+        if (current.net === null) lines.push("本月未填資產");
+        else {
+          const total = assets.reduce((s, [, v]) => s + v, 0);
+          bars(assets.map(([k, v]) => [k + " " + (total ? v / total * 100 : 0).toFixed(1) + "%", v]));
+          lines.push("負債 " + money(debt) + " ｜ 淨資產 " + money(current.net));
+        }
+      }
+      const shifted = (n: number) => iso(Date.UTC(+p.slice(0, 4), +p.slice(5) - 1 + n, 1)).slice(0, 7);
+      return reply(
+        lines.join("\n"),
+        keys([name + " " + shifted(-1), ...(p < day.slice(0, 7) ? [name + " " + shifted(1)] : [])], [
+          "統計圖表",
+          "功能選單",
+        ]),
+      );
+    } catch {
+      return reply("無法讀取圖表，請檢查美元匯率或稍後再試。");
+    }
+  }
   if (/^(財務總覽|消費分布)(?: |$)/.test(cmd)) {
     const target = cmd.split(/ +/)[1] || day.slice(0, 7);
     if (!/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(target) || target > day.slice(0, 7)) {
