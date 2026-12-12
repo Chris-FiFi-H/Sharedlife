@@ -11,9 +11,7 @@ from utils import (
     render_sidebar,
     try_auto_login,
     save_session_cookie,
-    save_session_to_url,
     get_cookie_manager,
-    ensure_url_has_token,
 )
 
 
@@ -27,25 +25,20 @@ st.set_page_config(
 # Cookie manager 必須在這裡初始化(讓 component 開始載入)
 get_cookie_manager()
 
-# 嘗試從 cookie 自動登入
-if not get_current_user():
-    auth_result = try_auto_login()
-    if auth_result == "success":
-        st.rerun()
-    elif auth_result == "waiting":
-        # cookie 還沒讀回來,顯示載入中,然後自動 rerun 再試一次
-        st.info("⏳ 載入中...")
-        import time
-        time.sleep(0.3)
-        st.rerun()
+# 嘗試從 cookie 自動登入並移除舊連結的登入憑證
+auth_result = try_auto_login()
+if auth_result == "success":
+    st.rerun()
+elif auth_result == "waiting":
+    st.info("⏳ 載入中...")
+    import time
+    time.sleep(0.3)
+    st.rerun()
 
 st.title("💰 記帳日誌")
 
 # ---------- 已登入狀態 ----------
 if get_current_user():
-    # 確保 URL 上有 token(換頁回首頁時可能被清掉)
-    ensure_url_has_token()
-
     user = get_current_user()
     name = user.get("display_name") or user.get("email", "")
     st.success(f"歡迎回來,{name} 👋")
@@ -104,9 +97,6 @@ else:
                             "access_token": response.session.access_token,
                             "refresh_token": response.session.refresh_token,
                         }
-                        # 同時存進 URL + cookie,下次重整免登入
-                        # URL 是主力(可靠),cookie 是備援
-                        save_session_to_url(response.session.refresh_token)
                         save_session_cookie(response.session.refresh_token)
                         st.success("登入成功!")
                         st.rerun()
