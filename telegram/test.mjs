@@ -180,3 +180,32 @@ await assetCmd(ok.replace("2024-05-01", "2024-05-02"));
 assert.equal(saved.length, 0);
 await assetCmd(ok);
 assert.equal(+saved[0][0].value, 250);
+
+import { parseEntries } from "../supabase/functions/telegram-ledger/index.ts";
+const dated = (t) => parseEntries(t, "2026-01-01");
+assert.equal(dated("午餐120")[0].total, "120");
+assert.equal(dated("前天 晚餐 100")[0].day_recorded, "2025-12-30");
+assert.deepEqual(dated("昨天早餐50 午餐120 飲料60；今天 薪水 50000").map((r) => r.day_recorded), [
+  "2025-12-31",
+  "2025-12-31",
+  "2025-12-31",
+  "2026-01-01",
+]);
+assert.equal(dated("2024-02-29 加油 103.50")[0].day_recorded, "2024-02-29");
+assert.equal(dated("12/10加油1200")[0].day_recorded, "2026-12-10");
+for (
+  const bad of [
+    "2/30 早餐50",
+    "晚餐-20",
+    "咖啡0",
+    "早餐20 午餐",
+    "早餐100 雞蛋-2",
+    "早餐1.345",
+    "午餐1000元",
+    "午餐1,200",
+    "/start",
+    "今天 50",
+    "午餐50 昨天",
+    "早餐50 ".repeat(11),
+  ]
+) assert.equal(dated(bad), null, bad);
