@@ -256,8 +256,16 @@ async function mini(req: Request, env: Record<string, string>, send: typeof fetc
   if (req.method === "OPTIONS") return fail(204);
   if (req.method !== "POST") return fail(405);
   try {
-    const { init, edits, event, target = null } = await req.json();
+    const { init, edits, event, target = null, dashboard } = await req.json();
     if (typeof init !== "string" || !await verifyMini(init, env.TELEGRAM_OWNER_ID)) return fail(403);
+    if (dashboard === true) {
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: env.BOT_TZ || "Asia/Taipei" }).format(
+        new Date(),
+      );
+      const period = target ?? today.slice(0, 7);
+      if (typeof period !== "string" || !validMonth(period, today) || edits !== undefined) return fail(400);
+      return Response.json(await charts(reader(env, send), period, today), { headers });
+    }
     if (
       !Array.isArray(edits) || edits.length > 250 || !edits.every((e) =>
         /^\d+$/.test(e.id) && /^[a-f0-9]{32}$/.test(e.version) &&
@@ -412,10 +420,17 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const back = ["功能選單"];
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
+  if (cmd === "互動儀表板") {
+    return reply("在 Telegram 內查看收支與資產圖表。", {
+      inline_keyboard: [[{ text: "開啟財務儀表板", web_app: { url: origin + "/?view=charts" } }]],
+    });
+  }
   if (cmd === "統計圖表") {
     return reply(
       "選擇圖表，或輸入「每日支出 2026-11」指定月份。",
-      keys(["消費分布", "每日支出"], ["月份比較", "收支趨勢"], ["資產成長", "資產配置"], ["功能選單"]),
+      keys(["互動儀表板"], ["消費分布", "每日支出"], ["月份比較", "收支趨勢"], ["資產成長", "資產配置"], [
+        "功能選單",
+      ]),
     );
   }
   const chart = /^(每日支出|月份比較|收支趨勢|資產成長|資產配置)(?: (.*))?$/.exec(cmd);
