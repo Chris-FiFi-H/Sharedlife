@@ -1,12 +1,19 @@
 <section id="sl-mini" lang="zh-Hant">
   <header><span>Sharedlife</span><b id="sl-month">本月資產</b></header>
+  <div id="sl-period" hidden>
+    <div class="picker"><label>紀錄方式<select id="sl-mode"><option value="month">按月</option><option value="date">按日</option></select></label>
+    <label>目標月份或日期<input type="month" id="sl-date"></label>
+    <button type="button" id="sl-load">載入</button></div>
+    <button type="button" id="sl-fill">帶入最近資產</button>
+    <small>只填空白項目，依各項目較早的同幣別紀錄帶入。核對後才儲存。</small>
+  </div>
   <div id="sl-status" role="status">正在驗證 Telegram 身分…</div>
   <div id="sl-totals"></div>
   <form id="sl-form" hidden>
     <div id="sl-rows"></div>
     <footer><button type="submit">核對修改</button></footer>
   </form>
-  <dialog id="sl-review"><h3>確認本月修改</h3><div></div>
+  <dialog id="sl-review"><h3>確認資產修改</h3><div></div>
     <button type="button">返回</button> <button type="button">確認儲存</button>
   </dialog>
 </section>
@@ -27,6 +34,13 @@
 #sl-mini dialog{background:#fff;color:#123831;max-width:min(90vw,480px);max-height:80vh;overflow:auto;border:0;border-radius:16px;padding:22px}
 #sl-mini dialog::backdrop{background:#10251fb0}
 #sl-mini dialog div{white-space:pre-line;margin-bottom:16px}
+#sl-mini .picker{display:flex;gap:8px;align-items:end;margin:14px 0}
+#sl-mini .picker label:nth-child(2){flex:2}
+#sl-mini .picker input,#sl-mini select,#sl-mini .picker button{height:46px;box-sizing:border-box;padding:7px;font-size:16px}
+#sl-mini select{width:100%;background:transparent;color:inherit;border:1px solid #899e98;border-radius:10px}
+#sl-mini #sl-fill{padding:9px 14px;background:#def2e9;color:#105540;margin-bottom:6px}
+#sl-mini small{display:block;font-size:14px}
+#sl-mini .stamp{margin-top:6px;color:inherit;font-weight:500}
 </style>
 <script>
 (()=>{
@@ -36,9 +50,12 @@ root.dataset.loaded='1'
 const el=s=>root.querySelector(s), status=el('#sl-status'), form=el('form'), review=el('dialog')
 const init=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')
 if(!init){status.textContent='請從 Telegram 私聊按「在 Telegram 內修改」，或使用下方網站登入。';return}
-const api=async edits=>{
+const mode=el('#sl-mode'),picker=el('#sl-date'),load=el('#sl-load'),fill=el('#sl-fill')
+const initial=new URLSearchParams(location.search).get('target')
+let active=null,dirty=false,today='',busy=false
+const api=async (edits,target=active)=>{
  const response=await fetch('__FUNCTION_URL__?mini=1',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({init,edits,event:crypto.randomUUID()}),cache:'no-store',redirect:'error',credentials:'omit'})
+  body:JSON.stringify({init,edits,target,event:crypto.randomUUID()}),cache:'no-store',redirect:'error',credentials:'omit'})
  if(!response.ok)throw Error()
  const data=await response.json()
  if(!Array.isArray(data.rows))throw Error()
@@ -50,13 +67,36 @@ function add(parent,tag,text='',cls=''){
 const money=n=>Number(n).toLocaleString('zh-TW',{maximumFractionDigits:2})
 const sections={bank:'銀行',investment:'投資',other:'其他'}
 function show(data,saved=false){
+ active=data.period;today=data.today||active.slice(0,7)+'-01';dirty=false
+ el('#sl-period').hidden=false
+ mode.value=active.length===7?'month':'date'
+ picker.type=mode.value;picker.value=active
+ function pending(){
+  const different=picker.value!==active || (mode.value==='month')!==(active.length===7)
+  form.hidden=different||!rows.length
+  fill.disabled=different||busy||!rows.length
+  el('#sl-totals').hidden=different
+  if(different)status.textContent='請按載入以切換日期。'
+  else status.textContent=hint
+ }
+ mode.onchange=()=>{
+  const ym=(picker.value||active).slice(0,7)
+  picker.type=mode.value
+  picker.value=mode.value==='month'?ym:ym===today.slice(0,7)?today:ym+'-01'
+  pending()
+ }
+ picker.oninput=pending
+ el('#sl-totals').hidden=false
  el('#sl-month').textContent=data.period+' 資產'
- status.textContent=data.rows.length?(saved?'已儲存。':'')+'請填原幣金額。空白代表未填，零餘額請填 0。':'請先在網站新增資產類別。'
+ const hint=data.rows.length?(saved?'已儲存。':'')+'請填原幣金額。空白代表未填，零餘額請填 0。':'請先在網站新增資產類別。'
+ status.textContent=hint
  el('#sl-rows').replaceChildren()
  const rows=data.rows.map(r=>{
   const card=add(el('#sl-rows'),'article'), title=add(card,'div','','line')
   add(title,'b',r.name+' · '+r.currency)
   add(title,'small',(sections[r.section]||'')+' ｜ 上月 '+(r.previous==null?'未填':r.previousCurrency+' '+money(r.previous)))
+  if(r.source)add(card,'small','最近 '+r.source.date+' · '+r.currency+' '+money(r.source.value),'stamp')
+  if(r.syncMonth===false)add(card,'small','當月有較新紀錄，此筆只更新指定日期。')
   const fields=add(card,'div','','fields'), inputs={}
   for(const [key,label] of Object.entries({value:'現值',cost:'成本',rate:'匯率'})){
    if(key==='rate'&&r.currency==='TWD')continue
@@ -65,7 +105,7 @@ function show(data,saved=false){
    if(key!=='value')input.min=key==='rate'?'0.000001':'0'
    inputs[key]=input
   }
-  return {r,inputs}
+  return {r,inputs,card}
  })
  form.hidden=!rows.length
  function collect(){
@@ -93,13 +133,38 @@ function show(data,saved=false){
    (hasPrev?'\n相較上月已啟用項目  NT$ '+money(total-prev):'')
   el('footer button').disabled=!edits.length
   el('footer button').textContent=edits.length?'核對 '+edits.length+' 筆修改':'尚無修改'
+  dirty=edits.length>0
   return {edits,lines}
  }
  form.oninput=collect;collect()
+ fill.disabled=!rows.length
+ fill.onclick=()=>{
+  let n=0
+  for(const {r,inputs,card} of rows){
+   if(!r.source || r.value!==null || inputs.value.value!=='' || inputs.value.validity.badInput)continue
+   for(const [key,input] of Object.entries(inputs)){
+    if(input.value==='' && !input.validity.badInput)input.value=r.source[key]??''
+   }
+   add(card,'small','已帶入 '+r.source.date+'，可繼續編輯。')
+   n++
+  }
+  collect();status.textContent=n?'已帶入 '+n+' 項，尚未儲存。':'沒有可帶入的空白項目。'
+ }
+ load.onclick=async()=>{
+  if(busy)return
+  const target=picker.value
+  if(!/^\d{4}-\d{2}(-\d{2})?$/.test(target)){status.textContent='請選擇正確月份或日期。';return}
+  if(dirty&&!confirm('尚有未儲存的修改。確定放棄並重新載入？')){picker.type=mode.value=active.length===7?'month':'date';picker.value=active;pending();return}
+  busy=mode.disabled=picker.disabled=fill.disabled=load.disabled=true
+  form.hidden=true;status.textContent='正在載入…'
+  try{show(await api([],target))}
+  catch{status.textContent='載入失敗，請重新開啟。'}
+  finally{busy=mode.disabled=picker.disabled=load.disabled=false}
+ }
  form.onsubmit=e=>{
-  e.preventDefault();const {edits,lines}=collect()
+  e.preventDefault();if(busy||active!==picker.value)return;const {edits,lines}=collect()
   if(!edits.length||!form.reportValidity())return
-  el('dialog div').textContent=lines.join('\n\n')
+  el('dialog div').textContent=active+'\n'+lines.join('\n\n')
   review.showModal()
   const [back,save]=review.querySelectorAll('button')
   back.onclick=()=>review.close()
@@ -111,6 +176,6 @@ function show(data,saved=false){
   }
  }
 }
-api([]).then(data=>show(data)).catch(()=>{status.textContent='無法驗證或連線，請重新從 Telegram 開啟，或使用下方網站登入。'})
+api([],initial).then(data=>show(data)).catch(()=>{status.textContent='無法驗證或連線，請重新從 Telegram 開啟，或使用下方網站登入。'})
 })()
 </script>

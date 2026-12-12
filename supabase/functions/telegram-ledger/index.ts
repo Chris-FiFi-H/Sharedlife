@@ -23,7 +23,24 @@ export function parse(text: string) {
   };
 }
 
+export function periodOf(input: string, day: string): string | null {
+  const s = input.trim();
+  if (!s || s === "本月") return day.slice(0, 7);
+  if (s === "今天") return day;
+  if (s === "上月" || s === "上個月") {
+    return new Date(Date.parse(day.slice(0, 7) + "-01") - 86400000).toISOString().slice(0, 7);
+  }
+  const m = /^(?:(\d{4})[-年/])?(\d{1,2})(?:月|(?:月|[-/])(\d{1,2})日?)?$/.exec(s);
+  if (!m) return null;
+  const t = (m[1] || day.slice(0, 4)) + "-" + m[2].padStart(2, "0") + "-" + (m[3] || "1").padStart(2, "0");
+  if (!Number.isFinite(Date.parse(t)) || new Date(t).toISOString().slice(0, 10) !== t || t[0] === "0") {
+    return null;
+  }
+  return m[3] ? t : t.slice(0, 7);
+}
 type Asset = {
+  syncMonth?: boolean;
+  source?: { date: string; value: string; rate: string; cost: string | null };
   id: string;
   name: string;
   currency: string;
@@ -70,16 +87,17 @@ async function assets(
   send: typeof fetch,
   edits: Edit[] = [],
   event: string | null = null,
+  target: string | null = null,
 ): Promise<Snapshot> {
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  const r = await send(env.SUPABASE_URL + "/rest/v1/rpc/telegram_assets_v8", {
+  const r = await send(env.SUPABASE_URL + "/rest/v1/rpc/telegram_assets_v9", {
     method: "POST",
     headers: {
       apikey: key,
       Authorization: "Bearer " + key,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ member: env.SHAREDLIFE_USER_ID, edits, event_key_in: event }),
+    body: JSON.stringify({ member: env.SHAREDLIFE_USER_ID, edits, target, event_key_in: event }),
     signal: AbortSignal.timeout(8000),
   });
   if (!r.ok) throw Error();
@@ -97,7 +115,7 @@ async function mini(req: Request, env: Record<string, string>, send: typeof fetc
   if (req.method === "OPTIONS") return fail(204);
   if (req.method !== "POST") return fail(405);
   try {
-    const { init, edits, event } = await req.json();
+    const { init, edits, event, target = null } = await req.json();
     if (typeof init !== "string" || !await verifyMini(init, env.TELEGRAM_OWNER_ID)) return fail(403);
     if (
       !Array.isArray(edits) || edits.length > 250 || !edits.every((e) =>
@@ -109,7 +127,10 @@ async function mini(req: Request, env: Record<string, string>, send: typeof fetc
     ) {
       return fail(400);
     }
-    return Response.json(await assets(env, send, edits, "mini:" + event), { headers });
+    if (target !== null && (typeof target !== "string" || !/^\d{4}-\d{2}(-\d{2})?$/.test(target))) {
+      return fail(400);
+    }
+    return Response.json(await assets(env, send, edits, "mini:" + event, target), { headers });
   } catch {
     return fail(409);
   }
@@ -206,17 +227,29 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     if (r.currency === "USD" && !(r.exchange_rate > 0)) throw Error();
     return Number(n) * (r.currency === "USD" ? r.exchange_rate : 1);
   };
+  const formCmd = /^(修改資產|更新(這個月|本月|當月)?資產|填寫資產|\/assets)(?:\s*(.*))?$/.exec(cmd);
+  const dateHelp = "請輸入有效日期，例如「修改資產 11月」、「修改資產 11/15」或「修改資產 2025-11-15」。";
   if (/^(資產(?!變化)|確認資產)/.test(cmd)) {
     const help =
-      "請輸入「資產 現金 3000」設定本月現值，或「資產 現金 +500」增減。美元可加 USD，首次請先用表格填匯率。";
+      "請輸入「資產 現金 3000」設定本月現值，或「資產 11/15 現金 3000」指定日期，或「資產 現金 +500」增減。美元可加 USD，首次請先用表格填匯率。";
     try {
       const match = /^資產\s+(.+?)\s+([+-]?)(\d{1,12}(?:\.\d{1,2})?)(?:\s+(USD|TWD))?$/i.exec(cmd);
-      const confirm = /^確認資產 (\d+) (\d+) (-?\d+(?:\.\d+)?) ([a-f0-9]{32})$/.exec(cmd);
+      const confirm = /^確認資產 (\d+) (\d+) (-?\d+(?:\.\d+)?) ([a-f0-9]{32}) (\d{4}-\d{2}(?:-\d{2})?)$/.exec(
+        cmd,
+      );
       if (!match && !confirm) return reply(help);
-      const snap = await assets(env, send);
-      const found = snap.rows.filter((a) => confirm ? a.id === confirm[2] : a.name === match![1].trim());
+      const parts = match?.[1].trim().split(/\s+/) ?? [];
+      const spec = parts.length > 1 && /^(?:今天|上月|本月|上個月|\d+[-年月/])/.test(parts[0])
+        ? parts.shift()!
+        : "";
+      const target = periodOf(confirm?.[5] || spec, day);
+      if (!target) return reply(dateHelp);
+      const snap = await assets(env, send, [], null, target);
+      const found = snap.rows.filter((a) => confirm ? a.id === confirm[2] : a.name === parts.join(" "));
       if (found.length !== 1) return reply("找不到唯一的同名資產，請用「更新本月資產」查看完整名稱。");
-      const a = found[0];
+      const row = found[0];
+      const carry = row.value === null ? row.source : null;
+      const a = carry ? { ...row, value: carry.value, cost: carry.cost, rate: carry.rate } : row;
       if (!a.rate || Number(a.rate) <= 0 || (match?.[4] && match[4].toUpperCase() !== a.currency)) {
         return reply("請用表格確認該項目的幣別和匯率。");
       }
@@ -232,12 +265,15 @@ export async function handle(req: Request, env: Record<string, string>, send = f
         return reply(
           [
             snap.period + " · " + a.name + " (" + a.currency + ")",
-            "原現值 " + (a.value ?? "未填"),
+            (carry ? "帶入 " + carry.date + " 的現值 " : "原現值 ") + (a.value ?? "未填"),
             "新現值 " + value,
+            a.syncMonth === false ? "此日之後已有紀錄，只更新指定日。" : "會同步月報。",
             "5 分鐘內按確認才會儲存。",
           ].join("\n"),
           {
-            keyboard: [["確認資產 " + expires + " " + a.id + " " + value + " " + tag], ["功能選單"]],
+            keyboard: [["確認資產 " + expires + " " + a.id + " " + value + " " + tag + " " + snap.period], [
+              "功能選單",
+            ]],
             one_time_keyboard: true,
             resize_keyboard: true,
           },
@@ -246,32 +282,44 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       if (expires * 1000 < Date.now() || tag !== confirm[4]) {
         return reply("資料已變更或確認已逾時，請重新輸入。");
       }
-      const saved = await assets(env, send, [{
-        id: a.id,
-        version: a.version,
-        value,
-        rate: a.rate,
-        cost: a.cost,
-      }], "chat:" + tag);
+      const saved = await assets(
+        env,
+        send,
+        [{
+          id: a.id,
+          version: a.version,
+          value,
+          rate: a.rate,
+          cost: a.cost,
+        }],
+        "chat:" + tag,
+        snap.period,
+      );
       if (saved.duplicate) return reply("已處理過這次更新。");
       return reply("已更新 " + snap.period + " · " + a.name + " " + a.currency + " " + value);
     } catch {
       return reply("無法確認異動，請先查詢「我的資產」。");
     }
   }
-  if (/^(修改資產|更新(這個月|本月|當月)?資產|填寫資產|\/assets)$/.test(cmd)) {
+  if (formCmd) {
+    const target = periodOf(formCmd[3] || "", day);
+    if (!target) return reply(dateHelp);
     const fallback = "請登入 Sharedlife 首頁，點「更新本月資產」。";
     try {
       const url = new URL(env.SHAREDLIFE_APP_URL?.trim() || "https://sharedlife-fifi.streamlit.app/");
       if (url.protocol !== "https:" || url.username || url.password) return reply(fallback);
       url.search = "?view=monthly";
       url.hash = "";
-      return reply("可在 Telegram 內填表，或輸入「資產 現金 3000」、「資產 現金 +500」。", {
-        inline_keyboard: [[{ text: "開啟本月資產表", url: url.href }], [{
-          text: "在 Telegram 內修改",
-          web_app: { url: origin + "/?view=tg" },
-        }]],
-      });
+      return reply(
+        target +
+          " · 點「在 Telegram 內修改」可切換月份或日期，並帶入最近資料。也可輸入「資產 11/15 現金 3000」。",
+        {
+          inline_keyboard: [[{ text: "網站版（本月）", url: url.href }], [{
+            text: "在 Telegram 內修改",
+            web_app: { url: origin + "/?view=tg" + (formCmd[3] ? "&target=" + target : "") },
+          }]],
+        },
+      );
     } catch {
       return reply(fallback);
     }

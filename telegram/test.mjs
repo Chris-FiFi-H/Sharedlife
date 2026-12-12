@@ -129,11 +129,11 @@ async function assetCmd(text) {
     }),
     env,
     async (url, init) => {
-      assert.match(url, /rpc\/telegram_assets_v8$/);
+      assert.match(url, /rpc\/telegram_assets_v9$/);
       const payload = JSON.parse(init.body);
       assert.equal(payload.member, "member");
       if (payload.edits.length) saved.push(payload.edits);
-      return Response.json({ rows: [asset], period: "2026-12" });
+      return Response.json({ rows: [asset], period: payload.target });
     },
   );
   return res.json();
@@ -152,3 +152,31 @@ asset.value = null;
 assert.match((await assetCmd("資產 現金 +50")).text, /還沒有/);
 assert.match((await assetCmd("資產 現金 800 USD")).text, /幣別/);
 assert.equal(saved.length, 0);
+
+import { periodOf } from "../supabase/functions/telegram-ledger/index.ts";
+for (
+  const [input, expected] of [
+    ["上月", "2025-12"],
+    ["2024年2月29日", "2024-02-29"],
+    ["11/5", "2026-11-05"],
+    ["2/29", null],
+    ["11月", "2026-11"],
+    ["2024-13", null],
+    ["2026-04-31", null],
+  ]
+) {
+  assert.equal(periodOf(input, "2026-01-03"), expected);
+}
+assert.match(
+  (await query("修改資產 2025-02-02", [])).reply_markup.inline_keyboard[1][0].web_app.url,
+  /target=2025-02-02/,
+);
+assert.match((await query("修改資產 2月30日", [])).text, /有效日期/);
+asset.source = { date: "2024-04-22", value: "200", cost: "20", rate: "1" };
+const proposal = await assetCmd("資產 2024-05-01 現金 +50");
+assert.match(proposal.text, /帶入 2024-04-22/);
+const ok = proposal.reply_markup.keyboard[0][0];
+await assetCmd(ok.replace("2024-05-01", "2024-05-02"));
+assert.equal(saved.length, 0);
+await assetCmd(ok);
+assert.equal(+saved[0][0].value, 250);
