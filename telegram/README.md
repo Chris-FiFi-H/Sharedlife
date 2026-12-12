@@ -1,15 +1,15 @@
-# Telegram 私聊記帳
+# @Share0606_bot 個人記帳
 
-使用同一個 Supabase 專案，沿用 transactions 表及其分享規則。原始設定允許所有登入成員讀取帳目。請先確認群組成員及資料可見範圍。此版本只新增收支，改帳或刪除請回「我的記帳」。
+限一個 Telegram 數字 ID 的私聊。帳目固定寫入一個 Sharedlife 使用者名下。沿用原網站權限，原始 SQL 允許所有登入成員查看帳目。不要同時執行輪詢服務。
 
-1. 在 Supabase SQL Editor 執行本目錄 setup.sql。只新增去重表及寫入函式，請勿重跑全套建表腳本。
-2. 在 Telegram 官方 @BotFather 使用 /newbot 建立專用機器人。請勿與其他 webhook 或輪詢服務共用。
-3. 在常駐 Linux 背景服務設定下列環境變數。使用 Python 3.10 以上及系統時區資料，不需 pip 套件。Streamlit 網頁程序可維持原樣。金鑰只放在背景服務的 Secrets，不要提交到 Git 或貼到對話中。
-   - TELEGRAM_BOT_TOKEN 為 BotFather 核發的 token
-   - SUPABASE_URL 為現有專案 HTTPS URL
-   - SUPABASE_SERVICE_ROLE_KEY 為舊版 service_role JWT，擁有繞過 RLS 的權限，僅供受信任的伺服器使用
-   - BOT_TZ 預設 Asia/Taipei，依訊息送出時間記帳
-4. 從專案根目錄啟動單一實例 `python telegram/bot.py`。首次不設定 TELEGRAM_USERS，私聊 /start 取得自己的數字 ID。管理員核對本人及 Supabase Authentication → Users 的 UUID 後，設定 TELEGRAM_USERS，例如 `{"123456789":"00000000-0000-0000-0000-000000000001"}`。換成真實值後重啟。移除授權也需重啟。
-5. 私聊「午餐 120」、「薪水 30000」或「收入 兼職 800」。未指定類型時，薪水、獎金、禮金開頭視為收入，其餘視為支出。金額前請留空格。重新整理網頁核對。重送同一則 Telegram 事件不重複寫入，手動再傳一次會算新帳。若網路異常或未收到回覆，請先核對帳本。
+## 初次啟用
 
-本機測試用 `python -m unittest discover -s telegram`。建議先用測試專案驗證 SQL、帳號對應及重複事件處理。
+1. 在現有 Supabase 專案 SQL Editor 執行本目錄 setup.sql 一次。新增去重表及寫入函式，勿重跑整套建表腳本。
+2. 在 Authentication → Users 找出自己登入 Sharedlife 的 email 對應的 UUID。在 Edge Functions → Secrets 新增 SHAREDLIFE_USER_ID，填入該 UUID。函式使用平台提供的 SUPABASE_URL 和 SUPABASE_SERVICE_ROLE_KEY，需啟用舊版 service_role JWT。
+3. 在 Edge Functions 建立 telegram-ledger，貼入 [index.ts](../supabase/functions/telegram-ledger/index.ts) 全文。僅對此函式關閉 Verify JWT 並部署。Telegram 使用獨立的密鑰標頭，缺少設定時拒絕寫入。
+4. 下載此分支，在自己的電腦執行 `python3 telegram/connect.py`。填入 Project Reference ID 和 BotFather Token。只在自己的終端機輸入 Token，勿截圖或提交金鑰。使用自己的 Telegram 帳號依提示配對，將工具顯示的 TELEGRAM_OWNER_ID 及 TELEGRAM_WEBHOOK_SECRET 存入同一專案的 Secrets。核對網址後輸入 YES。這會丟棄此機器人尚未處理的訊息。若已有 Webhook，工具會停止。
+5. 私聊 /start 應收到說明且不會入帳。再用一筆真實消費核對「我的記帳」。預設 Asia/Taipei，可用 BOT_TZ 修改。若未收到確認，先核對再補記。相同事件只寫一次，手動再傳會視為新帳。要停用寫入可移除 TELEGRAM_OWNER_ID。
+
+輸入「午餐 120」、「薪水 30000」或「收入 兼職 800」。薪水、獎金、禮金及收入開頭視為收入，其餘為支出。金額前留空格，最多兩位小數。
+
+離線測試使用 Node 24 在根目錄執行 `node telegram/test.mjs`。測試模擬 Supabase 回應，不會異動線上帳目。
