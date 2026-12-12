@@ -289,3 +289,16 @@ assert.match((await query("每日支出", flowTest)).text, /1日  30/);
 assert.match((await query("月份比較", flowTest)).text, /支出差額 30/);
 assert.match((await query("資產配置", [])).text, /未填/);
 assert.ok((await buttons("📈 統計圖表")).includes("資產成長"));
+assert.match((await query("互動儀表板", [])).reply_markup.inline_keyboard[0][0].web_app.url, /view=charts/);
+assert.equal(
+  (await handle(
+    new Request("https://example.invalid/?mini=1", {
+      method: "POST",
+      headers: { origin: "https://sharedlife-fifi.streamlit.app" },
+      body: JSON.stringify({ dashboard: true, init: "bad" }),
+    }),
+    env,
+    () => assert.fail(),
+  )).status,
+  403,
+);
