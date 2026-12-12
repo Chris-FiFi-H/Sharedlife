@@ -296,6 +296,140 @@ async function seal(secret: string, data: unknown) {
   return Array.from(new Uint8Array(bytes).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const prior = (p: string) =>
+  new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+export function reportPeriod(cmd: string, day: string) {
+  const current = day.slice(0, 7);
+  if (/^(財務月報|月報|上月月報|重新結算)$/.test(cmd)) return prior(current);
+  if (cmd === "本月月報") return current;
+  const short = /^(\d{1,2})月月?報$/.exec(cmd);
+  const p = short
+    ? String(+day.slice(0, 4) - Number(+short[1] > +day.slice(5, 7))) + "-" + short[1].padStart(2, "0")
+    : /^(?:月報|重新結算)\s*(\d{4}-\d\d)$/.exec(cmd)?.[1] || "";
+  return validMonth(p, day) ? p : null;
+}
+export async function monthly(read: Reader, p: string, day: string, reminder = false) {
+  const fmt = (n: number) => n.toLocaleString("zh-TW", { maximumFractionDigits: 2 });
+  const signed = (n: number) => (n > 0 ? "+" : "") + fmt(n);
+  const names = new Map([["bank", "銀行"], ["investment", "證券／投資"], ["other", "其他資產"], [
+    "credit_card",
+    "信用卡",
+  ]]);
+  const label = (a: Row) =>
+    (names.get(a.section) || "其他") + "｜" + String(a.name).replace(/[\r\n]/g, " ").slice(0, 35);
+  const start = prior(prior(prior(prior(prior(p)))));
+  const [cats, assets] = await Promise.all([
+    read("asset_categories", "select=id,name,section&is_active=eq.true&order=id"),
+    read(
+      "monthly_assets",
+      "select=category_id,year,month,currency,current_value,cost,exchange_rate,asset_categories(section,name)&year=gte." +
+        start.slice(0, 4) + "&year=lte." + p.slice(0, 4) + "&order=id",
+    ),
+  ]);
+  const snapshots = (period: string) => {
+    const rows = assets.filter((a) => a.year + "-" + String(a.month).padStart(2, "0") === period);
+    const valid = rows.filter((a) =>
+      a.current_value != null && (a.currency === "TWD" || a.currency === "USD" && a.exchange_rate > 0)
+    );
+    const missing = cats.filter((c) => !valid.some((a) => String(a.category_id) === String(c.id)));
+    const parts = new Map<string, number>();
+    let total = 0;
+    const investments: string[] = [];
+    for (const a of valid) {
+      const rate = a.currency === "USD" ? +a.exchange_rate : 1;
+      const value = +a.current_value * rate;
+      const cat = a.asset_categories || cats.find((c) => String(c.id) === String(a.category_id)) || {};
+      const k = names.get(cat.section) || "其他";
+      total += value;
+      parts.set(k, (parts.get(k) || 0) + value);
+      if (cat.section === "investment") {
+        const cost = a.cost == null ? null : +a.cost * rate;
+        investments.push(
+          label(cat) + " 市值 " + fmt(value) +
+            (cost == null ? " · 成本未填" : " · 成本 " + fmt(cost) + " · 損益 " + signed(value - cost) +
+              (cost > 0 ? "（" + ((value / cost - 1) * 100).toFixed(1) + "%）" : "")),
+        );
+      }
+    }
+    return {
+      missing,
+      total,
+      parts,
+      investments,
+      complete: valid.length > 0 && !missing.length && valid.length === rows.length,
+    };
+  };
+  const now = snapshots(p), last = snapshots(prior(p));
+  const notice = now.missing.length
+    ? "待補金額或匯率（依目前啟用帳戶）\n" + now.missing.slice(0, 12).map(label).join("、") +
+      (now.missing.length > 12 ? " 等 " + now.missing.length + " 項" : "")
+    : now.complete
+    ? "啟用帳戶皆有紀錄，請核對月底餘額。"
+    : "沒有完整資產紀錄，請核對帳戶與匯率。";
+  const buttons = {
+    keyboard: [["修改資產 " + p, "重新結算 " + p], ["月報 " + prior(p), "互動儀表板"], ["功能選單"]],
+    resize_keyboard: true,
+  };
+  if (reminder) return { text: "📅 " + p + " 月底資產提醒\n" + notice, reply_markup: buttons };
+  const { months, days, categories, end } = await charts(read, p, day, "flows");
+  const m = months[11], l = months[10], peak = Math.max(...days);
+  const partial = p === day.slice(0, 7);
+  const lines = [
+    "📊 " + p + " 財務月報" + (partial || !now.complete ? "（暫定）" : "") + " · NT$",
+    "收支截至 " + end + (partial ? "" : " · 括號為較上月增減"),
+  ];
+  for (
+    const [name, v, old] of [["收入", m.income, l.income], ["支出", m.expense, l.expense], [
+      "結餘",
+      m.income - m.expense,
+      l.income - l.expense,
+    ]] as const
+  ) lines.push(name + " " + fmt(v) + (partial ? "" : "（" + signed(v - old) + "）"));
+  lines.push(
+    "儲蓄率 " + (m.income ? (100 * (1 - m.expense / m.income)).toFixed(1) + "%" : "—"),
+    "日均支出 " + fmt(m.expense / days.length) +
+      (peak ? " · 最高 " + (days.indexOf(peak) + 1) + " 日 " + fmt(peak) : ""),
+  );
+  if (m.expense > 0) {
+    lines.push("\n消費前五類");
+    for (const [k, v] of categories.sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+      lines.push(String(k).slice(0, 30) + " " + fmt(v) + " · " + (100 * v / m.expense).toFixed(1) + "%");
+    }
+  }
+  lines.push("\n🏦 " + (now.complete ? "淨資產 " + fmt(now.total) : "資產未齊，暫不計淨資產"), notice);
+  const compare = now.complete && last.complete;
+  if (compare) {
+    lines.push(
+      "較上月 " + signed(now.total - last.total) +
+        (last.total > 0 ? "（" + ((now.total / last.total - 1) * 100).toFixed(1) + "%）" : ""),
+    );
+  }
+  for (const k of new Set([...now.parts.keys(), ...last.parts.keys()])) {
+    lines.push(
+      k + " " + (compare ? fmt(last.parts.get(k) || 0) + " → " : "") +
+        (now.parts.has(k) ? fmt(now.parts.get(k)!) : "未填"),
+    );
+  }
+  if (now.investments.length) {
+    lines.push("\n📈 帳面損益（按當月匯率，非單月報酬）", ...now.investments.slice(0, 10));
+  }
+  const history = months.slice(-6).map((x) => ({ p: x.month, ...snapshots(x.month) }));
+  lines.push(
+    "\n近六月淨資產",
+    history.map((h) => h.p + "　" + (h.complete ? fmt(h.total) : "未齊")).join("\n"),
+  );
+  if (history.every((h) => h.complete) && history.slice(0, -1).every((h) => h.total < now.total)) {
+    lines.push("淨資產創近六月新高");
+  }
+  let streak = 0;
+  for (const x of [...months].reverse()) {
+    if (x.income <= x.expense) break;
+    streak++;
+  }
+  if (streak > 1) lines.push("連續 " + streak + " 個月正結餘（最多回看 12 個月）");
+  lines.push("補登後請按重新結算。歷史查詢可輸入「11月月報」或「月報 2026-11」。");
+  return { text: lines.join("\n").slice(0, 3900), reply_markup: buttons };
+}
 export async function handle(req: Request, env: Record<string, string>, send = fetch) {
   if (new URL(req.url).searchParams.get("mini") === "1") return mini(req, env, send);
   if (req.method !== "POST") return new Response(null, { status: 405 });
@@ -328,10 +462,10 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const menu = keys(["✍️ 快速記帳", "📊 財務總覽"], ["🔍 收支查詢", "💰 資產管理"], [
     "📈 統計圖表",
     "📖 記帳說明",
-  ]);
+  ], ["📅 財務月報"]);
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
-  const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📈|📖) /, "");
+  const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📈|📖|📅) /, "");
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: env.BOT_TZ || "Asia/Taipei" })
     .format(new Date(m.date * 1000));
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -420,6 +554,16 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const back = ["功能選單"];
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
+  if (/月報|重新結算|^月報|^\d{1,2}月報/.test(cmd)) {
+    const p = reportPeriod(cmd, day);
+    if (!p) return reply("請輸入「月報 2026-11」查詢已開始的月份。");
+    try {
+      const out = await monthly(read, p, day);
+      return reply(out.text, out.reply_markup);
+    } catch {
+      return reply("月報讀取失敗，請稍後重新結算。");
+    }
+  }
   if (cmd === "互動儀表板") {
     return reply("在 Telegram 內查看收支與資產圖表。", {
       inline_keyboard: [[{ text: "開啟財務儀表板", web_app: { url: origin + "/?view=charts" } }]],
