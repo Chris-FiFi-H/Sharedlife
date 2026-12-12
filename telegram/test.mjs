@@ -256,3 +256,36 @@ assert.match((await query("📊 財務總覽", flowTest)).text, /儲蓄率 70.0%
 assert.match((await query("🍩 消費分布", flowTest)).text, /飲食 30  100.0%/);
 assert.match((await query("財務總覽", [])).text, /儲蓄率 —/);
 assert.match((await query("財務總覽 2026-13", [])).text, /月份/);
+import { charts } from "../supabase/functions/telegram-ledger/index.ts";
+const fixture = await charts(
+  async (table) =>
+    table === "transactions"
+      ? [
+        { type: "expense", amount: 40, transaction_date: "2024-02-29" },
+        { type: "expense", amount: 50, transaction_date: "2024-03-01" },
+      ]
+      : [
+        {
+          year: 2024,
+          month: 3,
+          current_value: "10",
+          currency: "USD",
+          exchange_rate: "32",
+          asset_categories: { section: "investment" },
+        },
+        { year: 2024, month: 3, current_value: "-50", currency: "TWD" },
+      ],
+  "2024-03",
+  "2024-03-31",
+);
+assert.equal(fixture.previousEnd, 29);
+assert.equal(fixture.previous, 40);
+assert.equal(fixture.days[0], 50);
+assert.equal(fixture.months[11].net, 270);
+assert.equal(fixture.months[10].net, null);
+assert.equal(fixture.debt, 50);
+assert.deepEqual(fixture.assets, [["證券／投資", 320]]);
+assert.match((await query("每日支出", flowTest)).text, /1日  30/);
+assert.match((await query("月份比較", flowTest)).text, /支出差額 30/);
+assert.match((await query("資產配置", [])).text, /未填/);
+assert.ok((await buttons("📈 統計圖表")).includes("資產成長"));
