@@ -25,7 +25,16 @@ const run = (patch = {}, secret = env.TELEGRAM_WEBHOOK_SECRET) =>
     env,
     async (_, init) => {
       writes.push(JSON.parse(init.body));
-      return Response.json(writes.length === 1);
+      return Response.json(
+        writes.length === 1
+          ? {
+            status: "saved",
+            action: "add",
+            rows: [{ id: 1, transaction_date: "1970-01-02", type: "expense", amount: 120 }],
+            summary: { today: 120, month: 120, today_income: 0, month_income: 0 },
+          }
+          : { status: "repeat" },
+      );
     },
   );
 assert.equal((await run({}, "bad")).status, 403);
@@ -44,12 +53,17 @@ assert.match((await (await run()).json()).text, /未重複/);
 assert.deepEqual(writes[0], writes[1]);
 assert.deepEqual(writes[0], {
   member: "member",
-  event: "42:1",
-  day_recorded: "1970-01-02",
-  kind: "expense",
-  category_name: "飲食",
-  memo: "午餐",
-  total: "120",
+  event_id: "42:1",
+  request: {
+    action: "add",
+    items: [{
+      day_recorded: "1970-01-02",
+      kind: "expense",
+      category_name: "飲食",
+      memo: "午餐",
+      total: "120",
+    }],
+  },
 });
 assert.equal(parse("收入 兼職 800").kind, "income");
 for (const input of ["早餐 0", "午餐 -10", "晚餐 1.123"]) assert.equal(parse(input), null);
@@ -84,9 +98,12 @@ const button =
   (await query("更新這個月資產", [], { SHAREDLIFE_APP_URL: "https://example.org/?sl=old" })).reply_markup
     .inline_keyboard[0][0];
 assert.equal(button.url, "https://example.org/?view=monthly");
-const confirm = (await query("取消上一筆", tx)).reply_markup.keyboard[0][0];
-assert.match((await query(confirm, [tx[1]])).text, /未刪除/);
-
+await run({ text: "早餐50 午餐120" });
+assert.equal(writes.at(-1).request.items.length, 2);
+await run({ text: "修改 #123 金額 50" });
+assert.equal(writes.at(-1).request.amount, "50");
+await run({ text: "撤銷 #123" });
+assert.equal(writes.at(-1).request.action, "undo");
 for (const command of ["更新這個月資產", "更新本月資產", "/assets"]) {
   const form = await query(command, []);
   assert.equal(
