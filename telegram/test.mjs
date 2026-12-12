@@ -89,5 +89,66 @@ assert.match((await query(confirm, [tx[1]])).text, /未刪除/);
 
 for (const command of ["更新這個月資產", "更新本月資產", "/assets"]) {
   const form = await query(command, []);
-  assert.equal(form.reply_markup.inline_keyboard[0][0].url, "https://sharedlife-fifi.streamlit.app/?view=monthly");
+  assert.equal(
+    form.reply_markup.inline_keyboard[0][0].url,
+    "https://sharedlife-fifi.streamlit.app/?view=monthly",
+  );
 }
+
+import { verifyMini } from "../supabase/functions/telegram-ledger/index.ts";
+const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+const pub = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey)).toString("hex");
+const params = new URLSearchParams({
+  auth_date: String(Math.floor(Date.now() / 1000)),
+  query_id: "q123",
+  user: '{"id":42}',
+});
+const signed = "9167180377:WebAppData\n" + Array.from(params, ([k, v]) => k + "=" + v).join("\n");
+params.set(
+  "signature",
+  Buffer.from(await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(signed)))
+    .toString("base64url"),
+);
+assert.ok(await verifyMini(params.toString(), "42", pub));
+assert.ok(!await verifyMini(params.toString(), "42"));
+assert.ok(!await verifyMini(params.toString(), "43", pub));
+params.set("query_id", "changed");
+assert.ok(!await verifyMini(params.toString(), "42", pub));
+assert.equal(
+  (await query("修改資產", [])).reply_markup.inline_keyboard[1][0].web_app.url,
+  "https://sharedlife-fifi.streamlit.app/?view=tg",
+);
+const asset = { id: "6", name: "現金", value: "100", rate: "1", currency: "TWD", cost: "10", version: "v1" };
+let saved = [];
+async function assetCmd(text) {
+  const res = await handle(
+    new Request("https://example.invalid", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
+      body: JSON.stringify({ message: { ...msg, text } }),
+    }),
+    env,
+    async (url, init) => {
+      assert.match(url, /rpc\/telegram_assets_v8$/);
+      const payload = JSON.parse(init.body);
+      assert.equal(payload.member, "member");
+      if (payload.edits.length) saved.push(payload.edits);
+      return Response.json({ rows: [asset], period: "2026-12" });
+    },
+  );
+  return res.json();
+}
+for (const [arg, n] of [["-50", 50], ["+50", 150], ["3000", 3000]]) {
+  const preview = await assetCmd("資產 現金 " + arg);
+  const button = preview.reply_markup.keyboard[0][0];
+  assert.equal(saved.length, 0);
+  await assetCmd(button + "9");
+  assert.equal(saved.length, 0);
+  await assetCmd(button);
+  assert.equal(saved[0][0].cost, "10");
+  assert.equal(+saved.pop()[0].value, n);
+}
+asset.value = null;
+assert.match((await assetCmd("資產 現金 +50")).text, /還沒有/);
+assert.match((await assetCmd("資產 現金 800 USD")).text, /幣別/);
+assert.equal(saved.length, 0);
