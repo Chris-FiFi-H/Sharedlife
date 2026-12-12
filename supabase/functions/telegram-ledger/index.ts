@@ -14,7 +14,7 @@ export function parse(text: string) {
   if (
     !match || Number(match[2]) <= 0 || !/[\p{L}]/u.test(match[1]) ||
     /[+.,\-\/，。:]$/.test(match[1].trim()) ||
-    /^(搜尋|查詢|修改|撤銷|確認|取消|最近|本月|上月|更新|轉帳)/.test(match[1])
+    /^(搜尋|查詢|修改|撤銷|確認|放棄操作|取消|最近|本月|上月|更新|轉帳)/.test(match[1])
   ) return null;
   const incoming = /^(收入|薪水|獎金|禮金)/.test(match[1]);
   const memo = match[1].replace(/^(收入|支出)\s*/, "") || match[1];
@@ -214,14 +214,8 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     return new Response(null, { status: 204 });
   }
 
-  const menu = {
-    keyboard: [["更新本月資產", "我的資產", "資產變化"], ["今天花多少", "昨天花多少", "本月統計"], [
-      "本月預測",
-      "最近10筆",
-      "取消上一筆",
-    ]],
-    resize_keyboard: true,
-  };
+  const keys = (...keyboard: string[][]) => ({ keyboard, resize_keyboard: true });
+  const menu = keys(["快速記帳", "收支查詢"], ["資產管理", "記帳說明"]);
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
   const cmd = String(m.text ?? "").trim();
@@ -329,6 +323,77 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       return reply("無法確認結果，請先查詢「最近10筆」，核對後再補記。");
     }
   };
+  const back = ["功能選單"];
+  if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
+  if (cmd === "收支查詢") {
+    return reply(
+      "選擇報表，或輸入「搜尋 午餐」。",
+      keys(["今天花多少", "昨天花多少"], ["本月統計", "本月預測"], ["最近10筆", "搜尋帳目"], [
+        "取消上一筆",
+        "功能選單",
+      ]),
+    );
+  }
+  if (cmd === "資產管理") {
+    return reply(
+      "可輸入「修改資產 11/15」指定日期。",
+      keys(["更新本月資產"], ["我的資產", "資產變化"], back),
+    );
+  }
+  if (cmd === "記帳說明") {
+    return reply(
+      "午餐120\n昨天早餐50 午餐120\n2026-11-15 捷運30\n收入 兼職800\n一次最多 10 筆。多筆或疑似重複時，請在 5 分鐘內確認。\n查編號請用「最近10筆」，再輸入「修改 #123 金額 150」或「撤銷 #123」。",
+    );
+  }
+  const presets = new Map([
+    ["早餐", [50, 65, 80]],
+    ["午餐", [80, 100, 120]],
+    ["晚餐", [100, 150, 200]],
+    ["咖啡", [45, 60, 80]],
+    ["捷運", [20, 25, 30]],
+    ["飲料", [35, 50, 65]],
+  ]);
+  if (cmd === "快速記帳") {
+    const labels = [...presets.keys()];
+    return reply("選擇常用項目，再選金額。", keys(labels.slice(0, 3), labels.slice(3), back));
+  }
+  const prices = presets.get(cmd);
+  if (prices) {
+    return reply(
+      "點金額就會記入今天的支出。自訂金額請輸入「" + cmd + "95」。",
+      keys(prices.map((n) => cmd + " " + n), ["快速記帳", "功能選單"]),
+    );
+  }
+  const history = (rows: Row[]) =>
+    reply(
+      rows.map((r) => "#" + r.id + " " + line(r)).join("\n") || "找不到符合的收支紀錄。",
+      keys(["搜尋帳目", "收支查詢"], back),
+    );
+  if (cmd.startsWith("搜尋")) {
+    const term = cmd.replace(/^搜尋(帳目)?/, "").trim();
+    let filter;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(term)) {
+      if (!Number.isFinite(Date.parse(term)) || iso(Date.parse(term)) !== term) {
+        return reply("請輸入有效日期。");
+      }
+      filter = "transaction_date=eq." + term;
+    } else if (/^[\p{L}\p{N} -]{1,50}$/u.test(term)) {
+      const pattern = "ilike.*" + encodeURIComponent(term) + "*";
+      filter = "or=(description." + pattern + ",category." + pattern + ")";
+    } else return reply("輸入「搜尋 午餐」查品項或分類，或「搜尋 2026-11-15」查日期。最多顯示最近 10 筆。");
+    try {
+      return history(
+        await read(
+          "transactions",
+          "select=id,transaction_date,type,amount,category,description&" + filter +
+            "&order=transaction_date.desc,id.desc",
+          10,
+        ),
+      );
+    } catch {
+      return reply("搜尋失敗，請稍後再試。");
+    }
+  }
   const choice = /^(確認記帳|放棄操作) ([a-f0-9]{12})$/.exec(cmd);
   if (choice) return ledger({ action: choice[1] === "確認記帳" ? "confirm" : "cancel", code: choice[2] });
   const change = /^(修改|撤銷)\s*#?(\d{1,18})(?:\s+(.+))?$/.exec(cmd);
@@ -458,7 +523,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   try {
     if (cmd === "最近10筆" || cmd === "最近十筆") {
       const rows = await read("transactions", "select=*&order=created_at.desc,id.desc", 10);
-      return reply(rows.map(line).join("\n") || "還沒有收支紀錄。");
+      return history(rows);
     }
     if (cmd === "取消上一筆" || cmd === "撤銷上一筆") {
       const [last] = await read("transactions", "select=id&order=created_at.desc,id.desc", 1);
