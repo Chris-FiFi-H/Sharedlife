@@ -18,3 +18,25 @@ assert.match(await report(),/淨資產 3,840/)
 assert.doesNotMatch(await report(),/暫定/)
 fixture.monthly_assets[0].exchange_rate=null
 assert.match(await report(),/暫定/)
+import {dispatchMonthly} from '../supabase/functions/telegram-ledger/index.ts'
+const env={TELEGRAM_BOT_TOKEN:'9167180377:'+'x'.repeat(30),TELEGRAM_OWNER_ID:'42',SUPABASE_SERVICE_ROLE_KEY:'test',SUPABASE_URL:'https://example.invalid',SHAREDLIFE_USER_ID:'member'}
+let state='pending',count=0
+const ticket=crypto.randomUUID()
+const run=async(t=ticket)=>dispatchMonthly(new Request('https://example.invalid',{method:'POST',body:JSON.stringify({ticket:t})}),env,async(url,args)=>{
+ if(url.includes('telegram_monthly_jobs')){
+ if(!url.includes('state=eq.'+state))return Response.json([])
+ if(args.body)state=JSON.parse(args.body).state
+ return Response.json([{period:'2024-02',kind:'report'}])
+ }
+ if(url.startsWith('https://api.telegram.org/')){
+ assert.equal(JSON.parse(args.body).chat_id,'42')
+ count++
+ return Response.json({ok:true})
+ }
+ return Response.json(fixture[new URL(url).pathname.split('/').at(-1)])
+})
+assert.equal((await run('invalid')).status,403)
+await Promise.all([run(),run()])
+assert.equal(count,1)
+assert.equal(state,'sent')
+assert.equal((await run()).status,403)
