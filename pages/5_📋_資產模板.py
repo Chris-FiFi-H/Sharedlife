@@ -9,6 +9,9 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from datetime import date
+from asset_storage import replace_monthly_assets, replacement_preview
+import hashlib
+import math
 from utils import (
     get_supabase,
     get_current_user,
@@ -687,11 +690,7 @@ def _render_tab_monthly():
     with save_col:
         if st.button("💾 儲存本月資料", type="primary", use_container_width=True):
             try:
-                client = get_supabase()
-                client.table("monthly_assets").delete().eq("user_id", me["id"]).eq(
-                    "year", year
-                ).eq("month", month).execute()
-                client.table("monthly_assets").insert(pending_rows).execute()
+                replace_monthly_assets(get_supabase(), pending_rows)
                 st.success(f"已儲存 {year} 年 {month:02d} 月資料 ✅")
             except Exception as e:
                 st.error(f"儲存失敗:{e}")
@@ -1587,14 +1586,17 @@ year,month,section,category_name,currency,exchange_rate,current_value,cost,notes
                         skip_rows.append((idx + 2, name, f"year/month 格式錯:{e}"))
                         continue
 
-                    cost_val = row.get("cost")
-                    if pd.isna(cost_val) or cost_val == "":
-                        cost_val = None
-                    else:
-                        try:
-                            cost_val = float(cost_val)
-                        except ValueError:
-                            cost_val = None
+                    try:
+                        if not (1 <= year <= 9999 and year == float(row["year"]) and month == float(row["month"])):
+                            raise ValueError("年月須為有效整數")
+                        cost_val = None if pd.isna(row.get("cost")) else float(row["cost"])
+                        value = float(row["current_value"])
+                        rate = 1.0 if currency == "TWD" and pd.isna(row["exchange_rate"]) else float(row["exchange_rate"])
+                        if not all(math.isfinite(v) for v in (rate, value, cost_val or 0)) or rate <= 0 or (currency == "TWD" and rate != 1):
+                            raise ValueError("請核對現值、成本及匯率")
+                    except (TypeError, ValueError, OverflowError) as exc:
+                        skip_rows.append((idx + 2, name, str(exc)))
+                        continue
 
                     ok_rows.append({
                         "user_id": me["id"],
@@ -1602,8 +1604,8 @@ year,month,section,category_name,currency,exchange_rate,current_value,cost,notes
                         "year": year,
                         "month": month,
                         "currency": currency,
-                        "exchange_rate": float(row["exchange_rate"]) if pd.notna(row["exchange_rate"]) else 1.0,
-                        "current_value": float(row["current_value"]),
+                        "exchange_rate": rate,
+                        "current_value": value,
                         "cost": cost_val,
                         "notes": (str(row["notes"]) if pd.notna(row.get("notes")) and str(row["notes"]) != "" else None),
                     })
@@ -1635,8 +1637,23 @@ year,month,section,category_name,currency,exchange_rate,current_value,cost,notes
                         index=0,
                     )
 
+                    allowed = mode != "replace_month"
+                    if not allowed:
+                        try:
+                            counts = replacement_preview(get_supabase(), me["id"], ok_rows, skip_rows)
+                        except ValueError as err:
+                            st.error(str(err))
+                        except Exception:
+                            st.error("無法取得整月筆數，已停止覆蓋。")
+                        else:
+                            st.warning(f"將刪除原有 {sum(counts.values())} 筆，再寫入 {len(ok_rows)} 筆。CSV 未列出的類別也會移除。")
+                            st.text("  ·  ".join(f"{m} 原有 {n} 筆" for m, n in counts.items()))
+                            digest = hashlib.sha256(repr((ok_rows, counts)).encode()).hexdigest()
+                            allowed = st.checkbox("我已核對月份與筆數，確認整月覆蓋", key="replace_"+digest)
+
                     if st.button(
                         f"🚀 確定匯入 {len(ok_rows)} 筆",
+                        disabled=not allowed,
                         type="primary",
                         use_container_width=True,
                     ):
@@ -1647,15 +1664,9 @@ year,month,section,category_name,currency,exchange_rate,current_value,cost,notes
                             skipped_existing = 0
 
                             if mode == "replace_month":
-                                # 把要寫入的 (year, month) 找出來,先 delete
-                                ym_set = {(r["year"], r["month"]) for r in ok_rows}
-                                for y, m in ym_set:
-                                    client.table("monthly_assets").delete().eq(
-                                        "user_id", me["id"]
-                                    ).eq("year", y).eq("month", m).execute()
-                                # 再批次 insert
-                                client.table("monthly_assets").insert(ok_rows).execute()
-                                inserted = len(ok_rows)
+                                if not allowed or replacement_preview(client, me["id"], ok_rows, skip_rows) != counts:
+                                    raise ValueError("筆數已變更，請重新確認。")
+                                inserted = replace_monthly_assets(client, ok_rows)
                             else:
                                 # upsert / skip 模式:逐筆檢查
                                 for r in ok_rows:

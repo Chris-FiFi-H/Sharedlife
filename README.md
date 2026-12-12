@@ -75,6 +75,7 @@ flowchart TB
 3. 新專案先貼上 `supabase_schema_ALL.sql`，建立基本資料表與資產表
 4. 右下角點 **"Run"**(或 Ctrl+Enter)
 5. 再用一個新查詢執行 `supabase_schema_v6.sql`，建立「收支與預測」使用的固定收支表
+6. 執行 `supabase_schema_v7.sql`，安裝本月資產儲存與 CSV 整月覆蓋使用的函式。既有專案請在部署新版 App 前先執行這份 SQL。
 
 > 資產類別管理有「指定成員」分享介面。這個功能另需 `asset_categories.visibility` 欄位、`asset_category_shares` 資料表與相應的 RLS 規則。repo 內的 SQL 提供公開／私人設定，尚未包含指定分享的完整建表與權限設定。
 
