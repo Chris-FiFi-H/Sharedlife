@@ -226,3 +226,23 @@ for (
     "早餐50 ".repeat(11),
   ]
 ) assert.equal(dated(bad), null, bad);
+const buttons = async (text) => (await query(text, [])).reply_markup.keyboard.flat();
+assert.ok((await buttons("/start")).includes("快速記帳"));
+assert.ok((await buttons("收支查詢")).includes("搜尋帳目"));
+assert.ok((await buttons("資產管理")).includes("更新本月資產"));
+for (const label of (await buttons("快速記帳")).slice(0, -1)) {
+  for (const item of (await buttons(label)).slice(0, 3)) assert.equal(dated(item)[0].memo, label);
+}
+const sample = [{
+  id: 9,
+  description: "午餐",
+  category: "飲食",
+  amount: 120,
+  type: "expense",
+  transaction_date: "2026-11-15",
+}];
+for (const text of ["搜尋 午餐", "搜尋 2026-11-15", "最近10筆"]) {
+  assert.match((await query(text, sample)).text, /#9 2026-11-15 − 120 飲食 午餐/);
+}
+assert.match((await query("搜尋 2026-02-30", sample)).text, /有效日期/);
+assert.match((await query("搜尋 *,id.eq.9", sample)).text, /查品項/);
