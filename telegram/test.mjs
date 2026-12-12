@@ -1,22 +1,93 @@
-import assert from "node:assert/strict"
-import {handle, parse} from "../supabase/functions/telegram-ledger/index.ts"
-const env = {TELEGRAM_WEBHOOK_SECRET:"x".repeat(64),TELEGRAM_OWNER_ID:"42",
-  SHAREDLIFE_USER_ID:"member",SUPABASE_URL:"https://example.invalid",SUPABASE_SERVICE_ROLE_KEY:"test"}
-const msg = {from:{id:42,is_bot:false},chat:{type:"private",id:42},message_id:1,date:57600,text:"午餐 120"}
-const writes = []
-const run = (patch={},secret=env.TELEGRAM_WEBHOOK_SECRET) => handle(new Request("https://example.invalid",{
-  method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},
-  body:JSON.stringify({message:{...msg,...patch}})
-}),env,async (_,init)=>{writes.push(JSON.parse(init.body));return Response.json(writes.length===1)})
-assert.equal((await run({},"bad")).status,403)
-for (const patch of [{chat:{type:"group",id:42}},{from:{id:7,is_bot:false},chat:{id:7,type:"private"}},
-  {chat:{id:8,type:"private"}},{forward_origin:{}}]) assert.equal((await run(patch)).status,204)
-await run({text:"/start"})
-assert.equal(writes.length,0)
-assert.match((await (await run()).json()).text,/已記帳/)
-assert.match((await (await run()).json()).text,/未重複/)
-assert.deepEqual(writes[0],writes[1])
-assert.deepEqual(writes[0],{member:"member",event:"42:1",day_recorded:"1970-01-02",
-  kind:"expense",category_name:"飲食",memo:"午餐",total:"120"})
-assert.equal(parse("收入 兼職 800").kind,"income")
-for (const input of ["早餐 0","午餐 -10","晚餐 1.123"]) assert.equal(parse(input),null)
+import assert from "node:assert/strict";
+import { handle, parse } from "../supabase/functions/telegram-ledger/index.ts";
+const env = {
+  TELEGRAM_WEBHOOK_SECRET: "x".repeat(64),
+  TELEGRAM_OWNER_ID: "42",
+  SHAREDLIFE_USER_ID: "member",
+  SUPABASE_URL: "https://example.invalid",
+  SUPABASE_SERVICE_ROLE_KEY: "test",
+};
+const msg = {
+  from: { id: 42, is_bot: false },
+  chat: { type: "private", id: 42 },
+  message_id: 1,
+  date: 57600,
+  text: "午餐 120",
+};
+const writes = [];
+const run = (patch = {}, secret = env.TELEGRAM_WEBHOOK_SECRET) =>
+  handle(
+    new Request("https://example.invalid", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
+      body: JSON.stringify({ message: { ...msg, ...patch } }),
+    }),
+    env,
+    async (_, init) => {
+      writes.push(JSON.parse(init.body));
+      return Response.json(writes.length === 1);
+    },
+  );
+assert.equal((await run({}, "bad")).status, 403);
+for (
+  const patch of [
+    { chat: { type: "group", id: 42 } },
+    { from: { id: 7, is_bot: false }, chat: { id: 7, type: "private" } },
+    { chat: { id: 8, type: "private" } },
+    { forward_origin: {} },
+  ]
+) assert.equal((await run(patch)).status, 204);
+await run({ text: "/start" });
+assert.equal(writes.length, 0);
+assert.match((await (await run()).json()).text, /已記帳/);
+assert.match((await (await run()).json()).text, /未重複/);
+assert.deepEqual(writes[0], writes[1]);
+assert.deepEqual(writes[0], {
+  member: "member",
+  event: "42:1",
+  day_recorded: "1970-01-02",
+  kind: "expense",
+  category_name: "飲食",
+  memo: "午餐",
+  total: "120",
+});
+assert.equal(parse("收入 兼職 800").kind, "income");
+for (const input of ["早餐 0", "午餐 -10", "晚餐 1.123"]) assert.equal(parse(input), null);
+
+const query = async (text, data, opts = {}) => {
+  const res = await handle(
+    new Request("https://example.invalid", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
+      body: JSON.stringify({ message: { ...msg, text } }),
+    }),
+    { ...env, ...opts },
+    async (url, init) => {
+      assert.match(url, /user_id=eq.member/);
+      assert.equal(init.method ?? "GET", "GET");
+      return Response.json(data);
+    },
+  );
+  return res.json();
+};
+const tx = [{ id: 9, category: "飲食", amount: 120, type: "expense" }, {
+  category: "薪水",
+  amount: 600,
+  type: "income",
+}];
+assert.match((await query("本月統計", tx)).text, /結餘 480/);
+assert.match((await query("今天花多少", tx)).text, /合計 120/);
+assert.match((await query("本月飲食", tx)).text, /飲食 120/);
+assert.match((await query("本月預測", [])).text, /儲蓄.* 0/);
+assert.match((await query("我的資產", [])).text, /沒有資產/);
+const button =
+  (await query("更新這個月資產", [], { SHAREDLIFE_APP_URL: "https://example.org/?sl=old" })).reply_markup
+    .inline_keyboard[0][0];
+assert.equal(button.url, "https://example.org/?view=monthly");
+const confirm = (await query("取消上一筆", tx)).reply_markup.keyboard[0][0];
+assert.match((await query(confirm, [tx[1]])).text, /未刪除/);
+
+for (const command of ["更新這個月資產", "更新本月資產", "/assets"]) {
+  const form = await query(command, []);
+  assert.equal(form.reply_markup.inline_keyboard[0][0].url, "https://sharedlife-fifi.streamlit.app/?view=monthly");
+}

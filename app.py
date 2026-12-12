@@ -40,6 +40,20 @@ st.title("💰 記帳日誌")
 # ---------- 已登入狀態 ----------
 if get_current_user():
     user = get_current_user()
+    if st.query_params.get("view") == "monthly":
+        from monthly_form import render
+        st.caption(f"目前帳號 · {user.get('email', '')}")
+        try:
+            render(get_supabase(), user["id"])
+        except Exception:
+            st.error("資產連線失敗，請重新整理並核對資料。")
+        if st.button("返回首頁"):
+            del st.query_params["view"]
+            st.rerun()
+        st.stop()
+    if st.button("更新本月資產"):
+        st.query_params["view"] = "monthly"
+        st.rerun()
     name = user.get("display_name") or user.get("email", "")
     st.success(f"歡迎回來,{name} 👋")
 
