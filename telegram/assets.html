@@ -10,6 +10,7 @@
   <div id="sl-status" role="status">正在驗證 Telegram 身分…</div>
   <div id="sl-totals"></div>
   <form id="sl-form" hidden>
+    <button type="button" id="sl-toggle">全部收合</button>
     <div id="sl-rows"></div>
     <footer><button type="submit">核對修改</button></footer>
   </form>
@@ -41,6 +42,20 @@
 #sl-mini #sl-fill{padding:9px 14px;background:#def2e9;color:#105540;margin-bottom:6px}
 #sl-mini small{display:block;font-size:14px}
 #sl-mini .stamp{margin-top:6px;color:inherit;font-weight:500}
+#sl-mini details{margin:12px 0;border:1px solid #899e9877;border-radius:14px;overflow-wrap:anywhere}
+#sl-mini summary{padding:13px 12px;cursor:pointer;font-weight:700;background:#69978819}
+#sl-mini summary small{margin-left:20px;font-weight:500}
+#sl-mini article{padding:14px 12px}
+#sl-mini article:last-child{border:0}
+#sl-mini .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}
+#sl-mini input{min-width:0;min-height:46px;font-variant-numeric:tabular-nums}
+#sl-mini input.changed{border:2px solid #149577;background:#14957719}
+#sl-mini .badge,#sl-mini #sl-toggle{background:#def2e9;color:#105540;font-size:14px;padding:5px 9px;border-radius:8px}
+#sl-mini #sl-toggle{margin-top:12px;min-height:44px}
+#sl-mini .result:not(:empty){margin-top:8px;font-weight:600}
+#sl-mini dialog{box-sizing:border-box;width:min(92vw,480px);overflow-wrap:anywhere;padding:16px}
+#sl-mini dialog button:first-of-type{background:#e4eee9;color:#105540}
+#sl-mini footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
 </style>
 <script>
 (()=>{
@@ -65,7 +80,15 @@ function add(parent,tag,text='',cls=''){
  const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n
 }
 const money=n=>Number(n).toLocaleString('zh-TW',{maximumFractionDigits:2})
-const sections={bank:'銀行',investment:'投資',other:'其他'}
+const sections=[
+ ['bank','🏦 銀行存款','帳戶餘額'],
+ ['investment','📈 證券／投資','目前市值'],
+ ['other','📦 其他資產','目前現值'],
+ ['credit_card','💳 信用卡消費','帳款金額'],
+ ['unknown','其他未分類','目前現值']
+]
+const signed=n=>(n>0?'+':'')+money(n)
+const twd=r=>r.value!=null && Number(r.rate)>0 ? Number(r.value)*Number(r.rate) : null
 function show(data,saved=false){
  active=data.period;today=data.today||active.slice(0,7)+'-01';dirty=false
  el('#sl-period').hidden=false
@@ -91,52 +114,98 @@ function show(data,saved=false){
  const hint=data.rows.length?(saved?'已儲存。':'')+'請填原幣金額。空白代表未填，零餘額請填 0。':'請先在網站新增資產類別。'
  status.textContent=hint
  el('#sl-rows').replaceChildren()
+ const groups=new Map(), toggle=el('#sl-toggle')
+ const groupOf=r=>sections.find(([key])=>key===r.section)||sections.at(-1)
+ for(const section of sections){
+  const members=data.rows.filter(r=>groupOf(r)===section)
+  if(!members.length)continue
+  const box=add(el('#sl-rows'),'details')
+  box.open=true
+  const heading=add(box,'summary',section[1]+' · '+members.length+' 項')
+  groups.set(section,{box,subtotal:add(heading,'small')})
+  if(section[0]==='credit_card')add(box,'small','　未繳款請填負數，正數會增加資產。')
+ }
+ const expanded=()=>[...groups.values()].some(g=>g.box.open)
+ const syncToggle=()=>toggle.textContent=expanded()?'全部收合':'全部展開'
+ for(const g of groups.values())g.box.ontoggle=syncToggle
+ toggle.onclick=()=>{
+  const open=!expanded()
+  for(const g of groups.values())g.box.open=open
+  syncToggle()
+ }
+ syncToggle()
  const rows=data.rows.map(r=>{
-  const card=add(el('#sl-rows'),'article'), title=add(card,'div','','line')
-  add(title,'b',r.name+' · '+r.currency)
-  add(title,'small',(sections[r.section]||'')+' ｜ 上月 '+(r.previous==null?'未填':r.previousCurrency+' '+money(r.previous)))
-  if(r.source)add(card,'small','最近 '+r.source.date+' · '+r.currency+' '+money(r.source.value),'stamp')
+  const section=groupOf(r), group=groups.get(section)
+  const card=add(group.box,'article'), title=add(card,'div','','line')
+  const name=section[1]+'｜'+r.name+' · '+r.currency
+  add(title,'b',name)
+  const badge=add(title,'small','','badge')
+  if(r.source)add(card,'small','最近紀錄 '+r.source.date+' · '+r.currency+' '+money(r.source.value),'stamp')
+  else if(r.previous!=null)add(card,'small','上月 '+r.previousCurrency+' '+money(r.previous))
+  else add(card,'small','無可帶入的較早紀錄')
   if(r.syncMonth===false)add(card,'small','當月有較新紀錄，此筆只更新指定日期。')
   const fields=add(card,'div','','fields'), inputs={}
-  for(const [key,label] of Object.entries({value:'現值',cost:'成本',rate:'匯率'})){
+  for(const [key,label] of Object.entries({value:section[2],cost:r.section==='investment'?'投入成本':'成本',rate:'匯率（台幣／美元）'})){
+   if(key==='cost'&&r.section!=='investment'&&r.cost==null&&r.source?.cost==null)continue
    if(key==='rate'&&r.currency==='TWD')continue
    const input=add(add(fields,'label',label),'input')
+   input.setAttribute('aria-label',name+' '+label)
+   input.oninvalid=()=>{group.box.open=true}
    input.type='number';input.step='any';input.inputMode='decimal';input.value=r[key]??''
    if(key!=='value')input.min=key==='rate'?'0.000001':'0'
    inputs[key]=input
   }
-  return {r,inputs,card}
+  return {r,inputs,card,group,name,badge,result:add(card,'small','','result')}
  })
  form.hidden=!rows.length
  function collect(){
   const edits=[],lines=[];let total=0,prev=0,hasPrev=false,missing=0
-  for(const {r,inputs} of rows){
-   const entry={id:r.id,version:r.version,rate:'1'}
+  let before=0
+  for(const g of groups.values()){g.amount=0;g.count=0;g.changed=0}
+  for(const {r,inputs,group,name,badge,result} of rows){
+   before+=twd(r)??0
+   const entry={id:r.id,version:r.version,rate:'1',cost:null}
    const detail=[]
    for(const [key,i] of Object.entries(inputs)){
     entry[key]=i.value||null
     i.setCustomValidity('')
-    if(entry[key]!==r[key])detail.push(i.parentNode.textContent+' '+(r[key]??'未填')+' → '+(entry[key]??'未填'))
+    const changed=entry[key]!==r[key] && !(entry[key]!=null && r[key]!=null && Number(entry[key])===Number(r[key]))
+    i.classList.toggle('changed',changed)
+    if(changed)detail.push(i.parentNode.textContent+' '+(r[key]??'未填')+' → '+(entry[key]??'未填'))
     if(i.value && !/^-?\d+(\.\d+)?$/.test(i.value))i.setCustomValidity('請使用一般十進位數字')
    }
+   const amount=twd(entry), info=[]
+   if(amount!=null){
+    group.amount+=amount;group.count++
+    if(r.currency==='USD')info.push('折合 NT$ '+money(amount))
+    if(r.section==='investment'&&entry.cost!==null)info.push('損益 '+r.currency+' '+signed(entry.value-entry.cost))
+   }
+   result.textContent=info.join(' ｜ ')
+   badge.textContent=detail.length?'待儲存':r.value==null?'未填':'已填'
    if(detail.length){
-    if(entry.value===null)inputs.value.setCustomValidity('請填現值')
+    group.changed++
+    if(entry.value===null)inputs.value.setCustomValidity('請填'+groupOf(r)[2])
     if(!entry.rate)inputs.rate.setCustomValidity('請填匯率')
     if(r.cost!==null&&!entry.cost)inputs.cost.setCustomValidity('請保留成本或填 0')
-    edits.push(entry);lines.push(r.name+' · '+r.currency+'\n'+detail.join('、'))
+    edits.push(entry);lines.push(name+'\n'+detail.join('\n')+
+     (r.syncMonth===false?'\n只更新當日，不覆蓋月資料':'')+
+     (amount!=null?'\n台幣變化 NT$ '+signed(amount-(twd(r)??0)):''))
    }
    if(entry.value!==null&&Number(entry.rate)>0)total+=Number(entry.value)*Number(entry.rate)
    else missing++
    if(r.previous!==null){prev+=Number(r.previous)*(r.previousCurrency==='USD'?Number(r.previousRate):1);hasPrev=true}
   }
+  for(const g of groups.values())g.subtotal.textContent=(g.count?'已填 NT$ '+money(g.amount):'尚未填寫')+(g.changed?' · '+g.changed+' 筆待儲存':'')
   el('#sl-totals').textContent='已填項目合計  NT$ '+money(total)+(missing?'\n尚有 '+missing+' 項未填':'')+
-   (hasPrev?'\n相較上月已啟用項目  NT$ '+money(total-prev):'')
+   (hasPrev&&!missing?'\n相較上月已啟用項目  NT$ '+money(total-prev):'')
   el('footer button').disabled=!edits.length
   el('footer button').textContent=edits.length?'核對 '+edits.length+' 筆修改':'尚無修改'
   dirty=edits.length>0
+  lines.unshift('已填合計 NT$ '+money(before)+' → '+money(total)+'（'+signed(total-before)+'）'+(missing?'\n另有 '+missing+' 項未填':''))
   return {edits,lines}
  }
  form.oninput=collect;collect()
+ form.noValidate=true
  fill.disabled=!rows.length
  fill.onclick=()=>{
   let n=0
@@ -145,6 +214,7 @@ function show(data,saved=false){
    for(const [key,input] of Object.entries(inputs)){
     if(input.value==='' && !input.validity.badInput)input.value=r.source[key]??''
    }
+   card.parentNode.open=true
    add(card,'small','已帶入 '+r.source.date+'，可繼續編輯。')
    n++
   }
@@ -163,8 +233,9 @@ function show(data,saved=false){
  }
  form.onsubmit=e=>{
   e.preventDefault();if(busy||active!==picker.value)return;const {edits,lines}=collect()
-  if(!edits.length||!form.reportValidity())return
-  el('dialog div').textContent=active+'\n'+lines.join('\n\n')
+  for(const row of rows)if(Object.values(row.inputs).some(i=>!i.validity.valid))row.group.box.open=true
+  if(!form.reportValidity()||!edits.length)return
+  el('dialog div').textContent='更新日期 '+active+'\n'+lines.join('\n\n')
   review.showModal()
   const [back,save]=review.querySelectorAll('button')
   back.onclick=()=>review.close()
