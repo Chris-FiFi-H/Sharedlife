@@ -9,6 +9,12 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from datetime import date
+from forecast import (
+    calc_expected_monthly_saving,
+    compare_asset_snapshots,
+    flow_twd_amount,
+    to_twd,
+)
 from utils import (
     get_supabase,
     get_current_user,
@@ -73,59 +79,6 @@ def get_my_monthly_assets():
     except Exception as e:
         st.error(f"讀取月度資產失敗:{e}")
         return []
-
-
-def to_twd(amount, currency, rate):
-    if amount is None:
-        return 0.0
-    if currency == "USD":
-        return float(amount) * float(rate or 0)
-    return float(amount)
-
-
-def ym_int(y, m):
-    """把年月轉成可排序整數 YYYYMM。"""
-    return int(y) * 100 + int(m)
-
-
-def flow_active_in(flow, y, m):
-    """檢查某 flow 在指定年月是否仍生效。"""
-    start = ym_int(flow["start_year"], flow["start_month"])
-    target = ym_int(y, m)
-    if target < start:
-        return False
-    if flow.get("end_year") and flow.get("end_month"):
-        end = ym_int(flow["end_year"], flow["end_month"])
-        if target > end:
-            return False
-    return flow.get("is_active", True)
-
-
-def flow_twd_amount(flow):
-    """把 flow 月額換成台幣。"""
-    return to_twd(flow["amount"], flow.get("currency") or "TWD", flow.get("exchange_rate") or 1)
-
-
-def calc_expected_monthly_saving(flows, y=None, m=None):
-    """
-    計算預期月儲蓄(台幣)。
-    = sum(income 月額) - sum(expense 月額)
-    investment 流入算是「轉成資產」,不會增減儲蓄
-    """
-    if y is not None and m is not None:
-        active = [f for f in flows if flow_active_in(f, y, m)]
-    else:
-        active = [f for f in flows if f.get("is_active", True)]
-
-    income = sum(flow_twd_amount(f) for f in active if f["flow_type"] == "income")
-    expense = sum(flow_twd_amount(f) for f in active if f["flow_type"] == "expense")
-    investment = sum(flow_twd_amount(f) for f in active if f["flow_type"] == "investment")
-    return {
-        "income": income,
-        "expense": expense,
-        "investment": investment,
-        "saving": income - expense,  # 月儲蓄(含投資成本)
-    }
 
 
 # ====== 三個 Tab ======
@@ -335,7 +288,7 @@ with tab_flows:
 # =====================================================================
 with tab_compare:
     st.caption(
-        "把『實際的資產月變化』跟『按你登記的收支推算的預期變化』放在一起,"
+        "比較相鄰資產快照。若中間缺月，預期儲蓄會加總整個區間。"
         "差額代表額外的事件:投資未實現損益、額外收入、計劃外開支。"
     )
 
@@ -360,38 +313,32 @@ with tab_compare:
         if len(monthly_total) < 2:
             st.warning("至少需要 2 個月的資產資料才能比對(目前只有 1 個月)")
         else:
-            # 計算每月「實際變化」「預期變化(按當月生效的 flow)」
             rows = []
             for i in range(1, len(monthly_total)):
                 cur = monthly_total.iloc[i]
                 prev = monthly_total.iloc[i - 1]
-                actual = cur["TWD"] - prev["TWD"]
-                # 預期 = 當月的預期儲蓄(income - expense)
-                # 投資定額已經透過資產欄位反映,所以不重複計算
-                expected_summary = calc_expected_monthly_saving(
-                    flows, y=int(cur["year"]), m=int(cur["month"])
-                )
-                expected = expected_summary["saving"]
-                diff = actual - expected
+                comparison = compare_asset_snapshots(flows, prev, cur)
                 rows.append({
-                    "年月": cur["年月"],
+                    "比較期間": f"{prev['年月']} → {cur['年月']}",
+                    "月數": comparison["months"],
                     "資產總額": cur["TWD"],
-                    "實際變化": actual,
-                    "預期儲蓄": expected,
-                    "差額": diff,
-                    "月收入": expected_summary["income"],
-                    "月支出": expected_summary["expense"],
-                    "月投資": expected_summary["investment"],
+                    "實際變化": comparison["actual"],
+                    "預期儲蓄": comparison["saving"],
+                    "差額": comparison["difference"],
+                    "區間收入": comparison["income"],
+                    "區間支出": comparison["expense"],
+                    "區間投資": comparison["investment"],
                 })
             cmp_df = pd.DataFrame(rows)
 
-            # KPI:近 6 個月平均
             recent = cmp_df.tail(6)
-            avg_actual = recent["實際變化"].mean()
-            avg_expected = recent["預期儲蓄"].mean()
-            avg_diff = recent["差額"].mean()
+            months = recent["月數"].sum()
+            avg_actual = recent["實際變化"].sum() / months
+            avg_expected = recent["預期儲蓄"].sum() / months
+            avg_diff = recent["差額"].sum() / months
 
-            st.markdown("### 📊 近 6 個月平均")
+            st.markdown("### 📊 最近比較期間的月均變化")
+            st.caption(f"採用最近 {len(recent)} 段比較，共涵蓋 {months} 個月。")
             k1, k2, k3, k4 = st.columns(4)
             metric_card(k1, "實際變化", f"NT$ {avg_actual:+,.0f}/月")
             metric_card(k2, "預期儲蓄", f"NT$ {avg_expected:+,.0f}/月")
@@ -407,10 +354,10 @@ with tab_compare:
             st.divider()
 
             # 圖表:實際 vs 預期 雙線
-            st.markdown("### 📈 實際 vs 預期(每月變化)")
+            st.markdown("### 📈 實際 vs 預期（依快照區間）")
             fig = go.Figure()
             fig.add_trace(go.Bar(
-                x=cmp_df["年月"], y=cmp_df["實際變化"],
+                x=cmp_df["比較期間"], y=cmp_df["實際變化"],
                 name="實際變化",
                 marker_color=[
                     "#10b981" if v >= 0 else "#ef4444"
@@ -421,7 +368,7 @@ with tab_compare:
                 textposition="outside",
             ))
             fig.add_trace(go.Scatter(
-                x=cmp_df["年月"], y=cmp_df["預期儲蓄"],
+                x=cmp_df["比較期間"], y=cmp_df["預期儲蓄"],
                 name="預期儲蓄",
                 mode="lines+markers",
                 line=dict(color="#3b82f6", width=3, dash="dash"),
@@ -438,7 +385,7 @@ with tab_compare:
             )
             fig2 = go.Figure()
             fig2.add_trace(go.Bar(
-                x=cmp_df["年月"], y=cmp_df["差額"],
+                x=cmp_df["比較期間"], y=cmp_df["差額"],
                 marker_color=[
                     "#10b981" if v >= 0 else "#ef4444"
                     for v in cmp_df["差額"]
@@ -451,10 +398,10 @@ with tab_compare:
             st.plotly_chart(fig2, use_container_width=True, key="cmp_diff")
 
             # 細表
-            with st.expander("📋 每月明細"):
+            with st.expander("📋 區間明細"):
                 show = cmp_df.copy()
                 for col in ["資產總額", "實際變化", "預期儲蓄", "差額",
-                            "月收入", "月支出", "月投資"]:
+                            "區間收入", "區間支出", "區間投資"]:
                     show[col] = show[col].apply(lambda v: f"{v:,.0f}")
                 st.dataframe(show, use_container_width=True, hide_index=True)
 
