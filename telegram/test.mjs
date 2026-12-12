@@ -86,3 +86,8 @@ const button =
 assert.equal(button.url, "https://example.org/?view=monthly");
 const confirm = (await query("取消上一筆", tx)).reply_markup.keyboard[0][0];
 assert.match((await query(confirm, [tx[1]])).text, /未刪除/);
+
+for (const command of ["更新這個月資產", "更新本月資產", "/assets"]) {
+  const form = await query(command, []);
+  assert.equal(form.reply_markup.inline_keyboard[0][0].url, "https://sharedlife-fifi.streamlit.app/?view=monthly");
+}

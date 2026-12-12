@@ -104,9 +104,8 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   };
   if (/^(更新(這個月|本月|當月)?資產|填寫資產|\/assets)$/.test(cmd)) {
     const fallback = "請登入 Sharedlife 首頁，點「更新本月資產」。";
-    if (!env.SHAREDLIFE_APP_URL) return reply(fallback);
     try {
-      const url = new URL(env.SHAREDLIFE_APP_URL);
+      const url = new URL(env.SHAREDLIFE_APP_URL?.trim() || "https://sharedlife-fifi.streamlit.app/");
       if (url.protocol !== "https:" || url.username || url.password) return reply(fallback);
       url.search = "?view=monthly";
       url.hash = "";
