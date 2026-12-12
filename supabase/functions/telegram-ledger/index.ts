@@ -266,6 +266,98 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     if (r.currency === "USD" && !(r.exchange_rate > 0)) throw Error();
     return Number(n) * (r.currency === "USD" ? r.exchange_rate : 1);
   };
+  const ledger = async (request: Row) => {
+    try {
+      const result = await send(base + "rpc/telegram_ledger_v10", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: key, Authorization: "Bearer " + key },
+        body: JSON.stringify({ member, event_id: owner + ":" + m.message_id, request }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!result.ok) throw Error();
+      const out = await result.json();
+      if (out.status === "repeat") return reply("這則訊息已處理，未重複入帳。");
+      if (out.status === "expired") return reply("確認已過期或已使用，未重複操作。");
+      if (out.status === "cancelled") return reply("已取消，帳目沒有變更。");
+      if (out.status === "wrong_kind") return reply("請選擇相同收支類型的分類。");
+      if (out.status === "stale") return reply("帳目已變更或不存在，未修改或刪除。");
+      if (out.status === "preview") {
+        const t = out.task;
+        const before = t.original ? ["原紀錄 #" + t.id + " " + line(t.original)] : [];
+        const rows = t.items.map((r: Row) =>
+          [r.day_recorded, r.kind === "income" ? "+" : "−", r.total, r.category_name, r.memo].join(" ")
+        );
+        return reply(
+          [
+            t.action === "undo"
+              ? "確認後永久刪除此筆"
+              : t.action === "edit"
+              ? "核對修改"
+              : "核對 " + rows.length + " 筆",
+            ...(out.duplicate ? ["注意：同日有同項目、同金額與同類型紀錄。"] : []),
+            ...before,
+            ...rows,
+            "5 分鐘內按確認才會生效。",
+          ].join("\n"),
+          {
+            keyboard: [["確認記帳 " + out.code], ["放棄操作 " + out.code]],
+            resize_keyboard: true,
+            one_time_keyboard: true,
+          },
+        );
+      }
+      if (out.status !== "saved") throw Error();
+      const s = out.summary;
+      const details = out.rows.map((r: Row) => "#" + r.id + " " + line(r));
+      const keyboard = out.action === "undo"
+        ? []
+        : out.rows.map((r: Row) => ["修改 #" + r.id, "撤銷 #" + r.id]);
+      return reply(
+        [
+          out.action === "undo"
+            ? "已撤銷"
+            : out.action === "edit"
+            ? "已修改"
+            : "已記帳 · " + details.length + " 筆",
+          ...details,
+          "今日支出 " + money(s.today) + " ｜ 收入 " + money(s.today_income),
+          "本月支出 " + money(s.month) + " ｜ 收入 " + money(s.month_income),
+        ].join("\n"),
+        { keyboard: [...keyboard, ["快速記帳", "功能選單"]], resize_keyboard: true },
+      );
+    } catch {
+      return reply("無法確認結果，請先查詢「最近10筆」，核對後再補記。");
+    }
+  };
+  const choice = /^(確認記帳|放棄操作) ([a-f0-9]{12})$/.exec(cmd);
+  if (choice) return ledger({ action: choice[1] === "確認記帳" ? "confirm" : "cancel", code: choice[2] });
+  const change = /^(修改|撤銷)\s*#?(\d{1,18})(?:\s+(.+))?$/.exec(cmd);
+  if (change) {
+    const [, action, id, details] = change;
+    if (action === "撤銷" && !details) return ledger({ action: "undo", id, items: [] });
+    if (action === "修改" && details) {
+      const amount = /^金額\s*(\d{1,10}(?:\.\d{1,2})?)$/.exec(details);
+      const category = /^分類\s*(.+)$/.exec(details)?.[1];
+      if (amount && Number(amount[1]) > 0) {
+        return ledger({ action: "edit", id, amount: amount[1], items: [] });
+      }
+      if (
+        category &&
+        [...Object.keys(expense), ...Object.keys(income), "其他收入", "其他支出"].includes(category)
+      ) {
+        return ledger({ action: "edit", id, category, items: [] });
+      }
+      const replacement = parseEntries(details, day);
+      if (!category && !amount && replacement?.length === 1) {
+        const dated = /^(今天|昨天|前天|\d+[-年月/])/.test(details);
+        return ledger({ action: "edit", id, items: replacement, keep_day: !dated });
+      }
+    }
+    return reply(
+      "編輯 #" + id + "，可輸入：\n修改 #" + id + " 金額 150\n修改 #" + id + " 分類 交通\n修改 #" + id +
+        " 昨天 午餐150\n未指定日期會保留原日期。",
+    );
+  }
   const formCmd = /^(修改資產|更新(這個月|本月|當月)?資產|填寫資產|\/assets)(?:\s*(.*))?$/.exec(cmd);
   const dateHelp = "請輸入有效日期，例如「修改資產 11月」、「修改資產 11/15」或「修改資產 2025-11-15」。";
   if (/^(資產(?!變化)|確認資產)/.test(cmd)) {
@@ -368,48 +460,9 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       const rows = await read("transactions", "select=*&order=created_at.desc,id.desc", 10);
       return reply(rows.map(line).join("\n") || "還沒有收支紀錄。");
     }
-    if (cmd === "取消上一筆" || cmd === "撤銷上一筆" || cmd.startsWith("確認撤銷")) {
-      const [last] = await read("transactions", "select=*&order=created_at.desc,id.desc", 1);
-      if (!last) return reply("還沒有收支紀錄。");
-      const expires = Math.floor(Date.now() / 1000) + 300;
-      const sign = async (period: number) => {
-        const enc = new TextEncoder();
-        const k = await crypto.subtle.importKey(
-          "raw",
-          enc.encode(secret),
-          { name: "HMAC", hash: "SHA-256" },
-          false,
-          ["sign"],
-        );
-        const bytes = await crypto.subtle.sign("HMAC", k, enc.encode(JSON.stringify([member, last, period])));
-        return Array.from(new Uint8Array(bytes).slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
-      };
-      if (!cmd.startsWith("確認撤銷")) {
-        return reply(
-          "將永久刪除帳本最新一筆（包含網站新增的帳目）\n" + line(last) + "\n請核對後在 5 分鐘內按下確認。",
-          {
-            keyboard: [["確認撤銷 " + expires + " " + await sign(expires)], ["功能選單"]],
-            one_time_keyboard: true,
-            resize_keyboard: true,
-          },
-        );
-      }
-      const until = Number(cmd.split(" ")[1]);
-      if (
-        !Number.isSafeInteger(until) || until * 1000 < Date.now() || until > expires ||
-        cmd !== "確認撤銷 " + until + " " + await sign(until)
-      ) {
-        return reply("確認碼已失效或帳目已變更，未刪除。");
-      }
-      const del = await send(
-        base + "transactions?user_id=eq." + encodeURIComponent(member) + "&id=eq." + last.id,
-        {
-          method: "DELETE",
-          headers: { apikey: key, Authorization: "Bearer " + key, Prefer: "return=representation" },
-        },
-      );
-      if (!del.ok || (await del.json()).length !== 1) throw Error();
-      return reply("已撤銷 " + line(last));
+    if (cmd === "取消上一筆" || cmd === "撤銷上一筆") {
+      const [last] = await read("transactions", "select=id&order=created_at.desc,id.desc", 1);
+      return last ? ledger({ action: "undo", id: String(last.id), items: [] }) : reply("還沒有收支紀錄。");
     }
     if (cmd === "我的資產" || cmd === "資產變化") {
       const [latest] = await read("monthly_assets", "select=year,month&order=year.desc,month.desc", 1);
@@ -501,36 +554,10 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     return reply("無法確認結果，請到 Sharedlife 核對帳目。");
   }
   const parsed = parseEntries(cmd, day);
-  if (parsed && parsed.length > 1) return reply("多筆請分開傳送，尚未入帳。");
-  const entry = parsed?.[0];
-  if (!entry) {
-    return reply(
-      "輸入「午餐 120」或「收入 兼職 800」記帳，也可查「本月飲食」。帳目沿用 Sharedlife 的分享權限。",
-    );
+  if (!parsed) {
+    return reply("請輸入「午餐120」、「昨天 晚餐350」或「早餐50 午餐120」。每次最多 10 筆。未入帳。");
   }
-  try {
-    const result = await send(env.SUPABASE_URL + "/rest/v1/rpc/record_telegram", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: key, Authorization: "Bearer " + key },
-      body: JSON.stringify({
-        ...entry,
-        member,
-        day_recorded: entry.day_recorded,
-        event: owner + ":" + m.message_id,
-      }),
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!result.ok) throw new Error();
-    const inserted = await result.json();
-    if (inserted === false) return reply("這則訊息已處理，未重複入帳。");
-    if (inserted !== true) throw new Error();
-    const kind = entry.kind === "income" ? "收入" : "支出";
-    return reply(
-      `已記帳 · ${entry.day_recorded}\n${kind} ${entry.total} · ${entry.category_name} · ${entry.memo}`,
-    );
-  } catch {
-    return reply("無法確認結果，請先到 Sharedlife 核對再補記。");
-  }
+  return ledger({ action: "add", items: parsed });
 }
 
 if (import.meta.main && "Deno" in globalThis) {
