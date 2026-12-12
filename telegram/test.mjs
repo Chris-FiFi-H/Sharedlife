@@ -68,7 +68,7 @@ assert.deepEqual(writes[0], {
 assert.equal(parse("收入 兼職 800").kind, "income");
 for (const input of ["早餐 0", "午餐 -10", "晚餐 1.123"]) assert.equal(parse(input), null);
 
-const query = async (text, data, opts = {}) => {
+const query = async (text, data, opts = {}, checkUrl = () => {}) => {
   const res = await handle(
     new Request("https://example.invalid", {
       method: "POST",
@@ -78,6 +78,7 @@ const query = async (text, data, opts = {}) => {
     { ...env, ...opts },
     async (url, init) => {
       assert.match(url, /user_id=eq.member/);
+      checkUrl(new URL(url));
       assert.equal(init.method ?? "GET", "GET");
       return Response.json(data);
     },
@@ -245,7 +246,7 @@ for (const text of ["搜尋 午餐", "搜尋 2026-11-15", "最近10筆"]) {
   assert.match((await query(text, sample)).text, /#9 2026-11-15 − 120 飲食 午餐/);
 }
 assert.match((await query("搜尋 2026-02-30", sample)).text, /有效日期/);
-assert.match((await query("搜尋 *,id.eq.9", sample)).text, /查品項/);
+assert.match((await query("搜尋 *,id.eq.9", sample)).text, /最多顯示/);
 const flowTest = [{ type: "income", amount: "100", transaction_date: "1970-01-01" }, {
   type: "expense",
   amount: "30",
@@ -302,3 +303,18 @@ assert.equal(
   )).status,
   403,
 );
+assert.match(
+  (await query("搜尋 2026-12 午餐", sample, {}, (url) => {
+    assert.deepEqual(url.searchParams.getAll("transaction_date"), ["gte.2026-12-01", "lt.2027-01-01"]);
+    assert.equal(url.searchParams.get("or"), "(description.ilike.*午餐*,category.ilike.*午餐*)");
+  })).text,
+  /#9/,
+);
+assert.match(
+  (await query("搜尋 2024-02-29 ~ 2024-03-01", sample, {}, (url) => {
+    assert.deepEqual(url.searchParams.getAll("transaction_date"), ["gte.2024-02-29", "lte.2024-03-01"]);
+  })).text,
+  /#9/,
+);
+assert.match((await query("搜尋 2026-11-15~2026-11-01", [])).text, /起日/);
+assert.match((await query("搜尋 2026-13", [])).text, /有效月份/);

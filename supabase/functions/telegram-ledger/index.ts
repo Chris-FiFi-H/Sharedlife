@@ -792,21 +792,47 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     );
   if (cmd.startsWith("搜尋")) {
     const term = cmd.replace(/^搜尋(帳目)?/, "").trim();
-    let filter;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(term)) {
-      if (!Number.isFinite(Date.parse(term)) || iso(Date.parse(term)) !== term) {
-        return reply("請輸入有效日期。");
+    const help =
+      "可輸入「搜尋 午餐」、「搜尋 2026-11」或「搜尋 2026-11-01~2026-11-15 午餐」。最多顯示最近 10 筆。";
+    const datePattern = String.raw`\d{4}-\d{2}-\d{2}`;
+    const period = new RegExp(
+      "^(" + datePattern + "(?:\\s*~\\s*" + datePattern +
+        ")?|\\d{4}-\\d{2})(?:\\s+(.+))?$",
+    ).exec(term);
+    const dateValid = (value: string) =>
+      Number.isFinite(Date.parse(value)) && iso(Date.parse(value)) === value;
+    const filters: string[] = [];
+    const keyword = period ? period[2] : term;
+    if (period) {
+      const [first, last] = period[1].split(/\s*~\s*/);
+      if (first.length === 7) {
+        const start = first + "-01";
+        if (!dateValid(start)) return reply("請輸入有效月份。");
+        const end = new Date(start);
+        end.setUTCMonth(end.getUTCMonth() + 1);
+        filters.push(
+          "transaction_date=gte." + start,
+          "transaction_date=lt." + end.toISOString().slice(0, 10),
+        );
+      } else {
+        if (!dateValid(first) || (last && (!dateValid(last) || first > last))) {
+          return reply("請輸入有效日期，且起日須早於或等於迄日。");
+        }
+        if (last) filters.push("transaction_date=gte." + first, "transaction_date=lte." + last);
+        else filters.push("transaction_date=eq." + first);
       }
-      filter = "transaction_date=eq." + term;
-    } else if (/^[\p{L}\p{N} -]{1,50}$/u.test(term)) {
-      const pattern = "ilike.*" + encodeURIComponent(term) + "*";
-      filter = "or=(description." + pattern + ",category." + pattern + ")";
-    } else return reply("輸入「搜尋 午餐」查品項或分類，或「搜尋 2026-11-15」查日期。最多顯示最近 10 筆。");
+    }
+    if (keyword) {
+      if (!/^[\p{L}\p{N} -]{1,50}$/u.test(keyword)) return reply(help);
+      const pattern = "ilike.*" + encodeURIComponent(keyword) + "*";
+      filters.push("or=(description." + pattern + ",category." + pattern + ")");
+    }
+    if (!filters.length) return reply(help);
     try {
       return history(
         await read(
           "transactions",
-          "select=id,transaction_date,type,amount,category,description&" + filter +
+          "select=id,transaction_date,type,amount,category,description&" + filters.join("&") +
             "&order=transaction_date.desc,id.desc",
           10,
         ),
