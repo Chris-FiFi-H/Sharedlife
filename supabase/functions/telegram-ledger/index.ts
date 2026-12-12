@@ -23,7 +23,111 @@ export function parse(text: string) {
   };
 }
 
+type Asset = {
+  id: string;
+  name: string;
+  currency: string;
+  version: string;
+  value: string | null;
+  cost: string | null;
+  rate: string | null;
+};
+type Edit = Pick<Asset, "id" | "version" | "value" | "rate" | "cost">;
+type Snapshot = { period: string; rows: Asset[]; duplicate?: boolean };
+const encoder = new TextEncoder();
+const prod = "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d";
+const origin = "https://sharedlife-fifi.streamlit.app";
+export async function verifyMini(raw: string, owner: string, publicHex = prod) {
+  try {
+    const p = new URLSearchParams(raw);
+    if (!owner || !p.get("query_id") || new Set(p.keys()).size !== Array.from(p.keys()).length) return false;
+    const age = Date.now() / 1000 - Number(p.get("auth_date"));
+    if (!(age >= -30 && age < 900) || String(JSON.parse(p.get("user") || "{}").id) !== owner) return false;
+    const sig = (p.get("signature") || "").replace(/-/g, "+").replace(/_/g, "/");
+    p.delete("signature");
+    p.delete("hash");
+    p.sort();
+    const data = "9167180377:WebAppData\n" + Array.from(p, ([k, v]) => k + "=" + v).join("\n");
+    const key = await crypto.subtle.importKey(
+      "raw",
+      Uint8Array.from(publicHex.match(/../g)!, (x) => parseInt(x, 16)),
+      "Ed25519",
+      false,
+      ["verify"],
+    );
+    return await crypto.subtle.verify(
+      "Ed25519",
+      key,
+      Uint8Array.from(atob(sig), (x) => x.charCodeAt(0)),
+      encoder.encode(data),
+    );
+  } catch {
+    return false;
+  }
+}
+async function assets(
+  env: Record<string, string>,
+  send: typeof fetch,
+  edits: Edit[] = [],
+  event: string | null = null,
+): Promise<Snapshot> {
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  const r = await send(env.SUPABASE_URL + "/rest/v1/rpc/telegram_assets_v8", {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: "Bearer " + key,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ member: env.SHAREDLIFE_USER_ID, edits, event_key_in: event }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw Error();
+  return r.json();
+}
+async function mini(req: Request, env: Record<string, string>, send: typeof fetch) {
+  const headers = {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "content-type",
+    "Cache-Control": "no-store",
+  };
+  const fail = (status: number) => new Response(null, { status, headers });
+  if (req.headers.get("origin") !== origin) return fail(403);
+  if (req.method === "OPTIONS") return fail(204);
+  if (req.method !== "POST") return fail(405);
+  try {
+    const { init, edits, event } = await req.json();
+    if (typeof init !== "string" || !await verifyMini(init, env.TELEGRAM_OWNER_ID)) return fail(403);
+    if (
+      !Array.isArray(edits) || edits.length > 250 || !edits.every((e) =>
+        /^\d+$/.test(e.id) && /^[a-f0-9]{32}$/.test(e.version) &&
+        /^-?\d{1,15}(\.\d+)?$/.test(e.value) && /^\d+(\.\d+)?$/.test(e.rate) &&
+        (e.cost === null || /^\d+(\.\d+)?$/.test(e.cost))
+      ) ||
+      !/^[-\da-f]{36}$/.test(event)
+    ) {
+      return fail(400);
+    }
+    return Response.json(await assets(env, send, edits, "mini:" + event), { headers });
+  } catch {
+    return fail(409);
+  }
+}
+async function seal(secret: string, data: unknown) {
+  const k = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const bytes = await crypto.subtle.sign("HMAC", k, encoder.encode(JSON.stringify(data)));
+  return Array.from(new Uint8Array(bytes).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function handle(req: Request, env: Record<string, string>, send = fetch) {
+  if (new URL(req.url).searchParams.get("mini") === "1") return mini(req, env, send);
   if (req.method !== "POST") return new Response(null, { status: 405 });
   const secret = env.TELEGRAM_WEBHOOK_SECRET;
   if (
@@ -102,15 +206,71 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     if (r.currency === "USD" && !(r.exchange_rate > 0)) throw Error();
     return Number(n) * (r.currency === "USD" ? r.exchange_rate : 1);
   };
-  if (/^(更新(這個月|本月|當月)?資產|填寫資產|\/assets)$/.test(cmd)) {
+  if (/^(資產(?!變化)|確認資產)/.test(cmd)) {
+    const help =
+      "請輸入「資產 現金 3000」設定本月現值，或「資產 現金 +500」增減。美元可加 USD，首次請先用表格填匯率。";
+    try {
+      const match = /^資產\s+(.+?)\s+([+-]?)(\d{1,12}(?:\.\d{1,2})?)(?:\s+(USD|TWD))?$/i.exec(cmd);
+      const confirm = /^確認資產 (\d+) (\d+) (-?\d+(?:\.\d+)?) ([a-f0-9]{32})$/.exec(cmd);
+      if (!match && !confirm) return reply(help);
+      const snap = await assets(env, send);
+      const found = snap.rows.filter((a) => confirm ? a.id === confirm[2] : a.name === match![1].trim());
+      if (found.length !== 1) return reply("找不到唯一的同名資產，請用「更新本月資產」查看完整名稱。");
+      const a = found[0];
+      if (!a.rate || Number(a.rate) <= 0 || (match?.[4] && match[4].toUpperCase() !== a.currency)) {
+        return reply("請用表格確認該項目的幣別和匯率。");
+      }
+      if (match?.[2] && a.value === null) return reply("本月還沒有這筆餘額，請先設定現值，再使用加減。");
+      const expires = confirm ? Number(confirm[1]) : Math.floor(Date.now() / 1000) + 300;
+      const value = confirm
+        ? confirm[3]
+        : match![2]
+        ? (Number(a.value) + Number(match![2] + match![3])).toFixed(2)
+        : match![3];
+      const tag = await seal(secret, ["asset", member, owner, snap.period, a.id, a.version, value, expires]);
+      if (!confirm) {
+        return reply(
+          [
+            snap.period + " · " + a.name + " (" + a.currency + ")",
+            "原現值 " + (a.value ?? "未填"),
+            "新現值 " + value,
+            "5 分鐘內按確認才會儲存。",
+          ].join("\n"),
+          {
+            keyboard: [["確認資產 " + expires + " " + a.id + " " + value + " " + tag], ["功能選單"]],
+            one_time_keyboard: true,
+            resize_keyboard: true,
+          },
+        );
+      }
+      if (expires * 1000 < Date.now() || tag !== confirm[4]) {
+        return reply("資料已變更或確認已逾時，請重新輸入。");
+      }
+      const saved = await assets(env, send, [{
+        id: a.id,
+        version: a.version,
+        value,
+        rate: a.rate,
+        cost: a.cost,
+      }], "chat:" + tag);
+      if (saved.duplicate) return reply("已處理過這次更新。");
+      return reply("已更新 " + snap.period + " · " + a.name + " " + a.currency + " " + value);
+    } catch {
+      return reply("無法確認異動，請先查詢「我的資產」。");
+    }
+  }
+  if (/^(修改資產|更新(這個月|本月|當月)?資產|填寫資產|\/assets)$/.test(cmd)) {
     const fallback = "請登入 Sharedlife 首頁，點「更新本月資產」。";
     try {
       const url = new URL(env.SHAREDLIFE_APP_URL?.trim() || "https://sharedlife-fifi.streamlit.app/");
       if (url.protocol !== "https:" || url.username || url.password) return reply(fallback);
       url.search = "?view=monthly";
       url.hash = "";
-      return reply("登入後填寫本月現值，只儲存有修改的項目。", {
-        inline_keyboard: [[{ text: "開啟本月資產表", url: url.href }]],
+      return reply("可在 Telegram 內填表，或輸入「資產 現金 3000」、「資產 現金 +500」。", {
+        inline_keyboard: [[{ text: "開啟本月資產表", url: url.href }], [{
+          text: "在 Telegram 內修改",
+          web_app: { url: origin + "/?view=tg" },
+        }]],
       });
     } catch {
       return reply(fallback);

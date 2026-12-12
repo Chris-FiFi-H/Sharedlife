@@ -1,0 +1,116 @@
+<section id="sl-mini" lang="zh-Hant">
+  <header><span>Sharedlife</span><b id="sl-month">本月資產</b></header>
+  <div id="sl-status" role="status">正在驗證 Telegram 身分…</div>
+  <div id="sl-totals"></div>
+  <form id="sl-form" hidden>
+    <div id="sl-rows"></div>
+    <footer><button type="submit">核對修改</button></footer>
+  </form>
+  <dialog id="sl-review"><h3>確認本月修改</h3><div></div>
+    <button type="button">返回</button> <button type="button">確認儲存</button>
+  </dialog>
+</section>
+<style>
+#sl-mini{font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:auto;padding-bottom:1rem;--green:#127458}
+#sl-mini header,#sl-mini .line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#sl-mini header{font-size:20px;font-weight:700}
+#sl-mini #sl-status{margin:12px 0}
+#sl-mini #sl-totals:not(:empty){background:#103c36;color:white;border-radius:18px;padding:18px;font-size:17px;white-space:pre-line}
+#sl-mini article{padding:18px 0;border-bottom:1px solid #8886}
+#sl-mini .fields{display:flex;gap:10px;margin-top:10px}
+#sl-mini label{flex:1;min-width:0;display:block;font-size:14px;color:inherit}
+#sl-mini input{display:block;width:100%;box-sizing:border-box;background:#88998810;border:1px solid #899e98;border-radius:10px;padding:10px 6px;font-size:16px;color:inherit}
+#sl-mini button{border:0;background:var(--green);color:white;font-size:16px;font-weight:600;border-radius:12px;padding:12px 20px;cursor:pointer}
+#sl-mini footer{position:sticky;bottom:0;padding:12px 0}
+#sl-mini footer button{width:100%}
+#sl-mini button:disabled{opacity:.6}
+#sl-mini dialog{background:#fff;color:#123831;max-width:min(90vw,480px);max-height:80vh;overflow:auto;border:0;border-radius:16px;padding:22px}
+#sl-mini dialog::backdrop{background:#10251fb0}
+#sl-mini dialog div{white-space:pre-line;margin-bottom:16px}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('sl-mini')
+if(!root || root.dataset.loaded)return
+root.dataset.loaded='1'
+const el=s=>root.querySelector(s), status=el('#sl-status'), form=el('form'), review=el('dialog')
+const init=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')
+if(!init){status.textContent='請從 Telegram 私聊按「在 Telegram 內修改」，或使用下方網站登入。';return}
+const api=async edits=>{
+ const response=await fetch('__FUNCTION_URL__?mini=1',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({init,edits,event:crypto.randomUUID()}),cache:'no-store',redirect:'error',credentials:'omit'})
+ if(!response.ok)throw Error()
+ const data=await response.json()
+ if(!Array.isArray(data.rows))throw Error()
+ return data
+}
+function add(parent,tag,text='',cls=''){
+ const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n
+}
+const money=n=>Number(n).toLocaleString('zh-TW',{maximumFractionDigits:2})
+const sections={bank:'銀行',investment:'投資',other:'其他'}
+function show(data,saved=false){
+ el('#sl-month').textContent=data.period+' 資產'
+ status.textContent=data.rows.length?(saved?'已儲存。':'')+'請填原幣金額。空白代表未填，零餘額請填 0。':'請先在網站新增資產類別。'
+ el('#sl-rows').replaceChildren()
+ const rows=data.rows.map(r=>{
+  const card=add(el('#sl-rows'),'article'), title=add(card,'div','','line')
+  add(title,'b',r.name+' · '+r.currency)
+  add(title,'small',(sections[r.section]||'')+' ｜ 上月 '+(r.previous==null?'未填':r.previousCurrency+' '+money(r.previous)))
+  const fields=add(card,'div','','fields'), inputs={}
+  for(const [key,label] of Object.entries({value:'現值',cost:'成本',rate:'匯率'})){
+   if(key==='rate'&&r.currency==='TWD')continue
+   const input=add(add(fields,'label',label),'input')
+   input.type='number';input.step='any';input.inputMode='decimal';input.value=r[key]??''
+   if(key!=='value')input.min=key==='rate'?'0.000001':'0'
+   inputs[key]=input
+  }
+  return {r,inputs}
+ })
+ form.hidden=!rows.length
+ function collect(){
+  const edits=[],lines=[];let total=0,prev=0,hasPrev=false,missing=0
+  for(const {r,inputs} of rows){
+   const entry={id:r.id,version:r.version,rate:'1'}
+   const detail=[]
+   for(const [key,i] of Object.entries(inputs)){
+    entry[key]=i.value||null
+    i.setCustomValidity('')
+    if(entry[key]!==r[key])detail.push(i.parentNode.textContent+' '+(r[key]??'未填')+' → '+(entry[key]??'未填'))
+    if(i.value && !/^-?\d+(\.\d+)?$/.test(i.value))i.setCustomValidity('請使用一般十進位數字')
+   }
+   if(detail.length){
+    if(entry.value===null)inputs.value.setCustomValidity('請填現值')
+    if(!entry.rate)inputs.rate.setCustomValidity('請填匯率')
+    if(r.cost!==null&&!entry.cost)inputs.cost.setCustomValidity('請保留成本或填 0')
+    edits.push(entry);lines.push(r.name+' · '+r.currency+'\n'+detail.join('、'))
+   }
+   if(entry.value!==null&&Number(entry.rate)>0)total+=Number(entry.value)*Number(entry.rate)
+   else missing++
+   if(r.previous!==null){prev+=Number(r.previous)*(r.previousCurrency==='USD'?Number(r.previousRate):1);hasPrev=true}
+  }
+  el('#sl-totals').textContent='已填項目合計  NT$ '+money(total)+(missing?'\n尚有 '+missing+' 項未填':'')+
+   (hasPrev?'\n相較上月已啟用項目  NT$ '+money(total-prev):'')
+  el('footer button').disabled=!edits.length
+  el('footer button').textContent=edits.length?'核對 '+edits.length+' 筆修改':'尚無修改'
+  return {edits,lines}
+ }
+ form.oninput=collect;collect()
+ form.onsubmit=e=>{
+  e.preventDefault();const {edits,lines}=collect()
+  if(!edits.length||!form.reportValidity())return
+  el('dialog div').textContent=lines.join('\n\n')
+  review.showModal()
+  const [back,save]=review.querySelectorAll('button')
+  back.onclick=()=>review.close()
+  save.onclick=async()=>{
+   save.disabled=back.disabled=true;review.oncancel=e=>e.preventDefault()
+   try{show(await api(edits),true)}
+   catch{status.textContent='無法確認儲存結果，請重新開啟表格並核對資料。';form.hidden=true}
+   finally{review.close();review.oncancel=null;save.disabled=back.disabled=false;root.scrollIntoView()}
+  }
+ }
+}
+api([]).then(data=>show(data)).catch(()=>{status.textContent='無法驗證或連線，請重新從 Telegram 開啟，或使用下方網站登入。'})
+})()
+</script>
