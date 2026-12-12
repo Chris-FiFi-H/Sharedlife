@@ -10,8 +10,12 @@ const expense = {
 const income = { 薪水: /薪水/, 獎金: /獎金/, 投資: /投資/, 禮金: /禮金/ };
 
 export function parse(text: string) {
-  const match = /^([^/\r\n][^\r\n]{0,99}?)\s+([0-9]{1,10}(?:\.[0-9]{1,2})?)$/.exec(text.trim());
-  if (!match || Number(match[2]) <= 0) return null;
+  const match = /^([^/\d\r\n][^\d\r\n]{0,99}?)\s*([0-9]{1,10}(?:\.[0-9]{1,2})?)$/.exec(text.trim());
+  if (
+    !match || Number(match[2]) <= 0 || !/[\p{L}]/u.test(match[1]) ||
+    /[+.,\-\/，。:]$/.test(match[1].trim()) ||
+    /^(搜尋|查詢|修改|撤銷|確認|取消|最近|本月|上月|更新|轉帳)/.test(match[1])
+  ) return null;
   const incoming = /^(收入|薪水|獎金|禮金)/.test(match[1]);
   const memo = match[1].replace(/^(收入|支出)\s*/, "") || match[1];
   const group = Object.entries(incoming ? income : expense).find(([, re]) => re.test(memo));
@@ -21,6 +25,41 @@ export function parse(text: string) {
     kind: incoming ? "income" : "expense",
     category_name: group?.[0] ?? (incoming ? "其他收入" : "其他支出"),
   };
+}
+
+type Entry = NonNullable<ReturnType<typeof parse>> & { day_recorded: string };
+export function parseEntries(text: string, today: string): Entry[] | null {
+  const entries: Entry[] = [];
+  let current = today;
+  for (const chunk of text.trim().split(/[;；、，\n]+/)) {
+    let pending = "";
+    for (let token of chunk.trim().split(/\s+/)) {
+      const date = /^(今天|昨天|前天|(?:\d{4}[-年/])?\d{1,2}[-月/]\d{1,2}日?)(?=$|[^\d/.-])/.exec(token);
+      if (date) {
+        if (pending) return null;
+        const value = date[1];
+        const offset = ["今天", "昨天", "前天"].indexOf(value);
+        const d = offset < 0
+          ? periodOf(value, today)
+          : new Date(Date.parse(today) - 86400000 * offset).toISOString().slice(0, 10);
+        if (!d || d.length !== 10) return null;
+        current = d;
+        token = token.slice(value.length);
+        if (!token) {
+          pending = " ";
+          continue;
+        }
+      }
+      pending = (pending + " " + token).trim();
+      if (!/\d/.test(token)) continue;
+      const row = parse(pending);
+      if (!row || entries.length >= 10) return null;
+      entries.push({ ...row, day_recorded: current });
+      pending = "";
+    }
+    if (pending || !chunk.trim()) return null;
+  }
+  return entries.length ? entries : null;
 }
 
 export function periodOf(input: string, day: string): string | null {
@@ -461,7 +500,9 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   } catch {
     return reply("無法確認結果，請到 Sharedlife 核對帳目。");
   }
-  const entry = parse(cmd);
+  const parsed = parseEntries(cmd, day);
+  if (parsed && parsed.length > 1) return reply("多筆請分開傳送，尚未入帳。");
+  const entry = parsed?.[0];
   if (!entry) {
     return reply(
       "輸入「午餐 120」或「收入 兼職 800」記帳，也可查「本月飲食」。帳目沿用 Sharedlife 的分享權限。",
@@ -471,7 +512,12 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     const result = await send(env.SUPABASE_URL + "/rest/v1/rpc/record_telegram", {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: key, Authorization: "Bearer " + key },
-      body: JSON.stringify({ ...entry, member, day_recorded: day, event: owner + ":" + m.message_id }),
+      body: JSON.stringify({
+        ...entry,
+        member,
+        day_recorded: entry.day_recorded,
+        event: owner + ":" + m.message_id,
+      }),
       signal: AbortSignal.timeout(6000),
     });
     if (!result.ok) throw new Error();
@@ -479,7 +525,9 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     if (inserted === false) return reply("這則訊息已處理，未重複入帳。");
     if (inserted !== true) throw new Error();
     const kind = entry.kind === "income" ? "收入" : "支出";
-    return reply(`已記帳 · ${day}\n${kind} ${entry.total} · ${entry.category_name} · ${entry.memo}`);
+    return reply(
+      `已記帳 · ${entry.day_recorded}\n${kind} ${entry.total} · ${entry.category_name} · ${entry.memo}`,
+    );
   } catch {
     return reply("無法確認結果，請先到 Sharedlife 核對再補記。");
   }
