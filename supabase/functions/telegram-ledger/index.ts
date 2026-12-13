@@ -308,6 +308,8 @@ export function reportPeriod(cmd: string, day: string) {
     : /^(?:月報|重新結算)\s*(\d{4}-\d\d)$/.exec(cmd)?.[1] || "";
   return validMonth(p, day) ? p : null;
 }
+type InvestmentChange = { currency: string; currentTwd: number; changeTwd: number; fxEffectTwd: number };
+
 type AssetDelta = { category: string; previous: number; current: number; change: number };
 
 async function geminiAssetNote(
@@ -318,9 +320,16 @@ async function geminiAssetNote(
     netChange: number;
     complete: boolean;
     categories: AssetDelta[];
+    investments?: InvestmentChange[];
   } | {
     complete: true;
-    months: { month: string; net: number; categories: Record<string, number>; provisional: boolean }[];
+    months: {
+      month: string;
+      net: number;
+      categories: Record<string, number>;
+      provisional: boolean;
+      investments?: InvestmentChange[];
+    }[];
   },
   send: typeof fetch,
 ): Promise<string | null> {
@@ -337,11 +346,11 @@ async function geminiAssetNote(
           systemInstruction: {
             parts: [{
               text:
-                "用繁體中文寫一句精簡的資產變化觀察。有逐月資料時，描述整段趨勢和主要轉折；否則指出主要變動及方向。金額由程式顯示，請勿重述數字。只能依據資料描述，不得猜測原因、把市值變化當成獲利，或提供投資建議。",
+                "用繁體中文分成三段，每段一至兩句，標題為「整體趨勢」「存款與證券」「台股／美股與匯率」。說明最大的變化、逐月轉折，以及銀行存款和證券是否同方向。存款餘額變化不等於收支結餘。investments 按計價幣別彙總，fxEffectTwd 是用本期原幣市值估算的匯率換算影響。可描述台幣或美元計價證券及匯率方向，不能把幣別當市場歸屬，也不能猜測台股、美股、入出金或市場價格造成的比例。沒有持倉、市場標籤與交易資料就直說無法判定。暫定月份應指出。金額由程式顯示，請勿重述數字。禁止投資建議。",
             }],
           },
           contents: [{ parts: [{ text: JSON.stringify(summary) }] }],
-          generationConfig: { maxOutputTokens: 256 },
+          generationConfig: { maxOutputTokens: 768 },
         }),
       },
     );
@@ -349,8 +358,8 @@ async function geminiAssetNote(
     const part = (await response.json()).candidates?.[0];
     if (part?.finishReason !== "STOP") return null;
     const note = part.content?.parts?.find((p: { thought?: boolean; text?: string }) => !p.thought)?.text;
-    return typeof note === "string" && note.trim().length <= 220
-      ? note.replace(/\s+/g, " ").trim() || null
+    return typeof note === "string" && note.trim().length <= 950
+      ? note.replace(/[ \t]+/g, " ").trim() || null
       : null;
   } catch {
     return null;
@@ -390,6 +399,7 @@ export async function monthly(
     const parts = new Map<string, number>();
     let total = 0;
     const investments: string[] = [];
+    const securities = new Map<string, { currency: string; amount: number; rate: number }>();
     for (const a of valid) {
       const rate = a.currency === "USD" ? +a.exchange_rate : 1;
       const value = +a.current_value * rate;
@@ -398,6 +408,7 @@ export async function monthly(
       total += value;
       parts.set(k, (parts.get(k) || 0) + value);
       if (cat.section === "investment") {
+        securities.set(String(a.category_id), { currency: a.currency, amount: +a.current_value, rate });
         const cost = a.cost == null ? null : +a.cost * rate;
         investments.push(
           label(cat) + " 市值 " + fmt(value) +
@@ -412,9 +423,30 @@ export async function monthly(
       total,
       parts,
       investments,
+      securities,
       complete: valid.length > 0 && !missing.length && valid.length === rows.length,
     };
   };
+  function investmentChanges(current: ReturnType<typeof snapshots>, previous: ReturnType<typeof snapshots>) {
+    const totals = new Map<string, InvestmentChange>();
+    if (current.securities.size !== previous.securities.size) return undefined;
+    for (const [id, item] of current.securities) {
+      const before = previous.securities.get(id);
+      if (!before || before.currency !== item.currency) return undefined;
+      const total = totals.get(item.currency) ??
+        { currency: item.currency, currentTwd: 0, changeTwd: 0, fxEffectTwd: 0 };
+      total.currentTwd += item.amount * item.rate;
+      total.changeTwd += item.amount * item.rate - before.amount * before.rate;
+      total.fxEffectTwd += item.amount * (item.rate - before.rate);
+      totals.set(item.currency, total);
+    }
+    return [...totals.values()].map((entry) => ({
+      currency: entry.currency,
+      currentTwd: Math.round(entry.currentTwd * 100) / 100,
+      changeTwd: Math.round(entry.changeTwd * 100) / 100,
+      fxEffectTwd: Math.round(entry.fxEffectTwd * 100) / 100,
+    }));
+  }
   const now = snapshots(p), last = snapshots(prior(p));
   const notice = now.missing.length
     ? "待補金額或匯率（依目前啟用帳戶）\n" + now.missing.slice(0, 12).map(label).join("、") +
@@ -434,10 +466,11 @@ export async function monthly(
       m.complete && m.accountIds.size === first.accountIds.size &&
       [...m.accountIds].every((id) => first.accountIds.has(id))
     );
-    const series = snapshotsByMonth.map((m) => ({
+    const series = snapshotsByMonth.map((m, index) => ({
       month: m.month,
       net: m.total,
       categories: Object.fromEntries(m.parts),
+      investments: index ? investmentChanges(m, snapshotsByMonth[index - 1]) : undefined,
       provisional: m.month === day.slice(0, 7),
     }));
     const lines = ["資產區間分析 · " + first.month + " ～ " + p + " · NT$"];
@@ -456,6 +489,7 @@ export async function monthly(
       }
       const note = await geminiAssetNote(ai.key, { complete: true, months: series }, ai.send);
       lines.push(note ? "Gemini 觀察｜" + note : "Gemini 解讀暫時無法取得。");
+      lines.push("幣別只能反映計價方式。台股／美股的影響需核對持倉、入出金與交易。");
     } else lines.push("區間資料未齊或涵蓋帳戶不同，請先核對資產紀錄。");
     return { text: lines.join("\n"), reply_markup: buttons };
   }
@@ -475,6 +509,7 @@ export async function monthly(
       netChange: now.total - last.total,
       complete: comparable,
       categories: categoriesDelta,
+      investments: investmentChanges(now, last),
     }, ai.send)
     : null;
   if (ai?.assetOnly) {
