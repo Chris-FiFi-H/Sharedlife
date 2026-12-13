@@ -295,3 +295,21 @@ A:可以,Streamlit 預設就響應式設計。直接在手機瀏覽器開網址�
 | Streamlit Cloud | 無限 app、1 GB 記憶體、社群 cluster | 完全夠 |
 
 只要不是要做給 1000 個人用,免費用一輩子都不會超過。
+
+## 資產比較與圖表架構
+
+```mermaid
+flowchart LR
+    Web[Streamlit 資產走勢] --> DB[(Supabase 月資產與帳戶分類)]
+    Bot[Telegram 資產分析] --> Edge[telegram-ledger Edge Function]
+    Bot -->|帶入起月與迄月| Mini[Streamlit 承載的 Telegram Mini App]
+    Mini -->|驗證 Telegram 私聊身分| Edge
+    Edge --> DB
+    Edge -->|僅資產分類彙總| AI[Gemini]
+```
+
+- 網站以 Python、Streamlit、pandas 和 Plotly 顯示資產增減及分類明細。
+- Telegram 由 Deno Edge Function 接收指令。Mini App 使用原生 HTML 和 JavaScript，透過既有 Supabase 端點查詢同一帳本。
+- Edge Function 的 `assetRate` 和 `sameCoverage` 集中處理換算與月份比較，供資產圖表和 Gemini 資產分析使用。網站按相同原則檢查資料。
+- 差額需要相鄰月份有相同帳戶、有效金額和匯率。個人視圖還會檢查當前啟用的帳戶。Mini App 的已填小計可展開核對帳戶與匯率，缺漏或不可比較時會提示。
+- 驗證可執行 `python -m unittest discover -s tests`、`node telegram/test.mjs`、`node telegram/monthly-test.mjs` 及 `node telegram/charts-test.mjs`。圖表測試需要 jsdom。
