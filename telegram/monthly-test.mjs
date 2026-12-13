@@ -59,6 +59,7 @@ const ai = {
     assert.deepEqual(summary, {
       month: '2024-02', previousMonth: '2024-01', netChange: 100, complete: true,
       categories: [{category: '證券／投資', previous: 100, current: 200, change: 100}],
+      investments: [{currency: 'TWD', currentTwd: 200, changeTwd: 100, fxEffectTwd: 0}],
     })
     return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '證券市值上升。'}]}}]})
   },
@@ -76,7 +77,7 @@ assert.match((await monthly(sampleRead, '2024-02', '2024-03-01', false, {...ai, 
 assert.equal(calls, 2)
 
 samples.monthly_assets = [1, 2, 3].map((month) => ({
-  year: 2024, month, category_id: 1, current_value: [100, 250, 200][month - 1], currency: 'TWD',
+  year: 2024, month, category_id: 1, current_value: [5, 10, 8][month - 1], currency: 'USD', exchange_rate: month === 1 ? 20 : 25,
 }))
 const range = ['2024-01', '2024-02', '2024-03']
 let rangeCalls = 0
@@ -86,6 +87,7 @@ const rangeAi = {...ai, range, async send(_url, options) {
   assert.deepEqual(input.months.map(m => [m.month, m.net, m.provisional]), [
     ['2024-01', 100, false], ['2024-02', 250, false], ['2024-03', 200, true],
   ])
+  assert.deepEqual(input.months[1].investments, [{currency: 'USD', currentTwd: 250, changeTwd: 150, fxEffectTwd: 50}])
   assert.equal(input.months[1].categories['證券／投資'], 250)
   assert.doesNotMatch(JSON.stringify(input), /國泰|category_id/)
   return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '先升後降。'}]}}]})
