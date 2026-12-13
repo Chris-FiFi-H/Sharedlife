@@ -38,7 +38,9 @@ const fmt=n=>n==null?'未填':n.toLocaleString('zh-TW',{maximumFractionDigits:2}
 function add(parent,tag,text='',cls=''){
  const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n
 }
-let data,view='消費分布',span=6
+const params=new URLSearchParams(location.search)
+const initialMonth=params.get('month')
+let data,view=params.get('tab')==='assets'?'資產成長':'消費分布',span=6
 const colors=['#13816c','#d69038','#5582ca','#aa6a98','#73953a','#97734e']
 function draw(){
  const {months,days,categories,assets,previous,previousEnd,debt,end}=data
@@ -94,7 +96,13 @@ function draw(){
  const series=months.slice(-span)
  if(view==='資產成長'){
  const max=Math.max(...series.map(r=>Math.abs(r.net)))
- for(const r of series)bar(r.month,r.net,max,r.net<0?'#bf5757':colors[0])
+ for(const [index,r] of series.entries()){
+ const previous=series[index-1]
+ const change=r.net!=null&&previous?.net!=null?r.net-previous.net:null
+ const delta=change==null?'':' ｜ 較上月 '+(change>0?'+':'')+fmt(change)
+ bar(r.month,r.net,max,r.net<0?'#bf5757':colors[0],delta)
+ }
+ add(plot,'small','變動以兩月已填資產合計計算。請用 Gemini 資產分析核對帳戶是否一致。')
  }else{
  const max=Math.max(...series.flatMap(r=>[r.income,r.expense]))
  for(const r of series){
@@ -125,6 +133,6 @@ picker.min='1900-01'
 picker.onchange=()=>picker.value&&picker.validity.valid?load(picker.value):picker.value=data?.period||''
 prev.onclick=()=>{picker.stepDown();load(picker.value)}
 next.onclick=()=>{picker.stepUp();load(picker.value)}
-load(null)
+load(/^\d{4}-(0[1-9]|1[0-2])$/.test(initialMonth||'')?initialMonth:null)
 })()
 </script>

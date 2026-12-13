@@ -730,6 +730,33 @@ def _render_tab_monthly():
 # =====================================================================
 #  Tab 2:資產走勢
 # =====================================================================
+def plot_monthly_asset_changes(records):
+    st.subheader("每月資產增減來源")
+    months = {key: group for key, group in records.groupby("年月")}
+    changes = []
+    for month in pd.period_range(min(months), max(months), freq="M"):
+        current, previous = months.get(str(month)), months.get(str(month - 1))
+        if current is None or previous is None:
+            continue
+        if set(current["category_id"]) != set(previous["category_id"]):
+            continue
+        pair = pd.concat([current.assign(direction=1), previous.assign(direction=-1)])
+        valid_fx = pair["currency"].eq("TWD") | (
+            pair["currency"].eq("USD") & pd.to_numeric(pair["exchange_rate"], errors="coerce").gt(0)
+        )
+        if pair["current_value"].isna().any() or not valid_fx.all():
+            continue
+        delta = (pair["TWD"] * pair["direction"]).groupby(pair["section_name"].fillna("其他項目")).sum()
+        changes.extend({"月份": str(month), "分類": name, "變動 (NT$)": amount} for name, amount in delta.items())
+    if not changes:
+        st.info("這個區間需要至少兩個相鄰月份，且兩月紀錄的帳戶一致。")
+        return
+    chart = px.bar(pd.DataFrame(changes), x="月份", y="變動 (NT$)", color="分類", barmode="relative")
+    chart.update_xaxes(type="category")
+    st.plotly_chart(chart, use_container_width=True, key="asset_change_contributions")
+    st.caption("比較相鄰月份。缺少紀錄、缺匯率或帳戶不同的月份會跳過。")
+
+
 def _render_tab_chart():
     name_map = user_id_to_name_map()
     all_users = get_all_users()
@@ -792,6 +819,9 @@ def _render_tab_chart():
     if df_ranged.empty:
         st.warning(f"在範圍「{range_label}」內沒有資料")
         return
+
+    if view_user != "所有人":
+        plot_monthly_asset_changes(df_ranged)
 
     # ===== KPI 卡(只在「我自己」或單人時顯示) =====
     if view_user != "所有人":

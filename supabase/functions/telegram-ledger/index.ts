@@ -808,7 +808,12 @@ export async function handle(req: Request, env: Record<string, string>, send = f
         assetOnly: true,
         range,
       });
-      return reply(out.text, out.reply_markup);
+      return reply(out.text, {
+        inline_keyboard: [[{
+          text: "查看同月資產圖表",
+          web_app: { url: origin + "/?view=charts&tab=assets&month=" + p },
+        }]],
+      });
     } catch {
       return reply("資產分析讀取失敗，請稍後重試。");
     }
