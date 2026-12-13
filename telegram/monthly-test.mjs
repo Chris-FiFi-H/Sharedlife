@@ -40,3 +40,37 @@ await Promise.all([run(),run()])
 assert.equal(count,1)
 assert.equal(state,'sent')
 assert.equal((await run()).status,403)
+
+const samples = {
+  ...fixture,
+  monthly_assets: [1, 2].map((month) => ({
+    year: 2024, month, category_id: 1, current_value: 100 * month, currency: 'TWD',
+  })),
+  asset_categories: [fixture.asset_categories[0]],
+}
+const sampleRead = async (table) => samples[table]
+let calls = 0
+const ai = {
+  key: 'mock-secret',
+  async send(url, options) {
+    calls++
+    assert.match(url, /gemini-3\.5-flash-lite:generateContent$/)
+    const summary = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text)
+    assert.deepEqual(summary, {
+      month: '2024-02', previousMonth: '2024-01', netChange: 100, complete: true,
+      categories: [{category: '證券／投資', previous: 100, current: 200, change: 100}],
+    })
+    return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '證券市值上升。'}]}}]})
+  },
+}
+assert.match((await monthly(sampleRead, '2024-02', '2024-03-01', false, {...ai, assetOnly: true})).text, /Gemini 觀察｜證券市值上升/)
+assert.match((await monthly(sampleRead, '2024-02', '2024-03-01', false, ai)).text, /Gemini 資產觀察/)
+assert.equal(calls, 2)
+const fallback = await monthly(sampleRead, '2024-02', '2024-03-01', false, {
+  ...ai, assetOnly: true, send: async () => new Response(null, {status: 429}),
+})
+assert.match(fallback.text, /淨資產 100 → 200/)
+assert.match(fallback.text, /暫時無法取得/)
+samples.monthly_assets.pop()
+assert.match((await monthly(sampleRead, '2024-02', '2024-03-01', false, {...ai, assetOnly: true})).text, /資料未齊/)
+assert.equal(calls, 2)
