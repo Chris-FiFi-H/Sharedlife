@@ -1,7 +1,7 @@
 <section id="sl-charts" lang="zh-Hant">
 <header>Sharedlife　／　財務總覽</header>
 <nav><button aria-label="上月">‹</button><input type="month" aria-label="月份"><button aria-label="下月">›</button></nav>
-<p role="status">正在驗證 Telegram…</p>
+<p role="status">正在啟動。若畫面停在此處，請關閉後從 Telegram 重新開啟。</p>
 <div class="hero"></div>
 <div class="tabs"></div>
 <div class="plot"></div>
@@ -129,15 +129,16 @@ async function load(target){
  if(!init){status.textContent='請從 Telegram 私聊開啟互動儀表板。';return}
  status.textContent='載入中…'
  try{
- const res=await fetch('__FUNCTION_URL__?mini=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init,target,dashboard:true}),cache:'no-store',credentials:'omit',redirect:'error'})
+ const res=await fetch('__FUNCTION_URL__?mini=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init,target,dashboard:true}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)})
+ if(res.status===401||res.status===403)throw Error('auth')
  if(!res.ok)throw Error()
  data=await res.json()
  picker.max=data.today.slice(0,7);picker.value=data.period
  status.textContent='收支截至 '+data.end+' · 資產按月 · 金額為台幣'
  draw()
- }catch{
+ }catch(error){
  picker.value=data?.period||''
- status.textContent='載入失敗，請從 Telegram 重新開啟。'
+ status.textContent=error.message==='auth'?'Telegram 驗證失敗或已過期，請從機器人的私聊重新開啟。':'圖表連線失敗或逾時，請關閉後重新開啟。'
  }finally{
  picker.disabled=false;prev.disabled=!data||picker.value==='1900-01';next.disabled=!data||picker.value>=picker.max
  }

@@ -7,7 +7,7 @@
     <button type="button" id="sl-fill">帶入最近資產</button>
     <small>只填空白項目，依各項目較早的同幣別紀錄帶入。核對後才儲存。</small>
   </div>
-  <div id="sl-status" role="status">正在驗證 Telegram 身分…</div>
+  <div id="sl-status" role="status">正在啟動。若畫面停在此處，請關閉後從 Telegram 重新開啟。</div>
   <div id="sl-totals"></div>
   <form id="sl-form" hidden>
     <button type="button" id="sl-toggle">全部收合</button>
@@ -70,7 +70,8 @@ const initial=new URLSearchParams(location.search).get('target')
 let active=null,dirty=false,today='',busy=false
 const api=async (edits,target=active)=>{
  const response=await fetch('__FUNCTION_URL__?mini=1',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({init,edits,target,event:crypto.randomUUID()}),cache:'no-store',redirect:'error',credentials:'omit'})
+  body:JSON.stringify({init,edits,target,event:crypto.randomUUID()}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),credentials:'omit'})
+ if(response.status===401||response.status===403)throw Error('auth')
  if(!response.ok)throw Error()
  const data=await response.json()
  if(!Array.isArray(data.rows))throw Error()
@@ -247,6 +248,6 @@ function show(data,saved=false){
   }
  }
 }
-api([],initial).then(data=>show(data)).catch(()=>{status.textContent='無法驗證或連線，請重新從 Telegram 開啟，或使用下方網站登入。'})
+api([],initial).then(data=>show(data)).catch(error=>{status.textContent=error.message==='auth'?'Telegram 驗證失敗或已過期，請從機器人的私聊重新開啟。':'資產表單連線失敗或逾時，請關閉後重新開啟。'})
 })()
 </script>
