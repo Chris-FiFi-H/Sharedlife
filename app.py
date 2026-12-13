@@ -16,10 +16,10 @@ from utils import (
 
 
 st.set_page_config(
-    page_title="記帳日誌",
+    page_title="Sharedlife",
     page_icon="💰",
     layout="centered",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 if st.query_params.get("view") in ("tg", "charts"):
@@ -47,7 +47,7 @@ elif auth_result == "waiting":
     time.sleep(0.3)
     st.rerun()
 
-st.title("💰 記帳日誌")
+st.title("Sharedlife")
 
 # ---------- 已登入狀態 ----------
 if get_current_user():
@@ -63,33 +63,25 @@ if get_current_user():
             del st.query_params["view"]
             st.rerun()
         st.stop()
-    if st.button("更新本月資產"):
+    name = user.get("display_name") or user.get("email", "")
+    st.write(f"歡迎回來，{name}")
+    st.subheader("快速操作")
+    if st.button("更新本月資產", type="primary", use_container_width=True):
         st.query_params["view"] = "monthly"
         st.rerun()
-    name = user.get("display_name") or user.get("email", "")
-    st.success(f"歡迎回來,{name} 👋")
 
-    st.markdown(
-        """
-        ### 從左側選單進入功能頁:
-
-        - **💰 我的記帳** — 新增、刪除、查看自己的收支記錄
-        - **📔 我的日誌** — 寫下今天發生的事
-        - **🌐 公開總覽** — 看所有人的記錄
-        - **📊 圖表分析** — 收支視覺化圖表
-        - **📋 資產模板** — 每月個人總資產追蹤
-        """
-    )
-
-    if st.button("登出", type="secondary"):
-        logout()
-        st.rerun()
+    st.page_link("pages/1_💰_我的記帳.py", label="我的記帳", icon="💰")
+    st.page_link("pages/5_📋_資產模板.py", label="資產走勢與明細", icon="📋")
+    st.page_link("pages/4_📊_圖表分析.py", label="收支圖表", icon="📊")
+    st.page_link("pages/6_💼_收支與預測.py", label="收支與預測", icon="💼")
+    st.page_link("pages/2_📔_我的日誌.py", label="我的日誌", icon="📔")
+    st.page_link("pages/3_🌐_公開總覽.py", label="公開總覽", icon="🌐")
 
     render_sidebar()
 
 # ---------- 未登入狀態:登入 / 註冊 ----------
 else:
-    st.caption("一個小團體共用的記帳 + 日誌系統")
+    st.caption("記帳、追蹤資產、查看財務圖表。")
 
     tab_login, tab_register = st.tabs(["🔑 登入", "📝 註冊"])
 
