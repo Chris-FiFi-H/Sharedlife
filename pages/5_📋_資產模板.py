@@ -730,15 +730,17 @@ def _render_tab_monthly():
 # =====================================================================
 #  Tab 2:資產走勢
 # =====================================================================
-def plot_monthly_asset_changes(records):
+def plot_monthly_asset_changes(records, active_ids=()):
     st.subheader("每月資產增減來源")
     months = {key: group for key, group in records.groupby("年月")}
     changes = []
+    details = {}
     for month in pd.period_range(min(months), max(months), freq="M"):
         current, previous = months.get(str(month)), months.get(str(month - 1))
         if current is None or previous is None:
             continue
-        if set(current["category_id"]) != set(previous["category_id"]):
+        current_ids = set(current["category_id"])
+        if current_ids != set(previous["category_id"]) or not set(active_ids).issubset(current_ids):
             continue
         pair = pd.concat([current.assign(direction=1), previous.assign(direction=-1)])
         valid_fx = pair["currency"].eq("TWD") | (
@@ -748,12 +750,28 @@ def plot_monthly_asset_changes(records):
             continue
         delta = (pair["TWD"] * pair["direction"]).groupby(pair["section_name"].fillna("其他項目")).sum()
         changes.extend({"月份": str(month), "分類": name, "變動 (NT$)": amount} for name, amount in delta.items())
+        comparison = current.merge(previous[["category_id", "TWD"]], on="category_id", suffixes=("", "_previous"))
+        comparison["變動 (NT$)"] = comparison["TWD"] - comparison["TWD_previous"]
+        details[str(month)] = comparison
     if not changes:
         st.info("這個區間需要至少兩個相鄰月份，且兩月紀錄的帳戶一致。")
         return
     chart = px.bar(pd.DataFrame(changes), x="月份", y="變動 (NT$)", color="分類", barmode="relative")
     chart.update_xaxes(type="category")
     st.plotly_chart(chart, use_container_width=True, key="asset_change_contributions")
+    month = st.selectbox("查看月份明細", sorted(details, reverse=True), key="asset_change_month")
+    comparison = details[month]
+    sections = sorted(comparison["section_name"].dropna().unique())
+    section = st.selectbox("篩選分類", ["全部", *sections], key="asset_change_section")
+    if section != "全部":
+        comparison = comparison[comparison["section_name"] == section]
+    comparison = comparison.sort_values("變動 (NT$)", key=lambda value: value.abs(), ascending=False)
+    st.dataframe(
+        comparison[["類別", "section_name", "currency", "exchange_rate", "TWD_previous", "TWD", "變動 (NT$)"]]
+        .rename(columns={"section_name": "分類", "currency": "幣別", "exchange_rate": "匯率",
+                         "TWD_previous": "上月 (NT$)", "TWD": "本月 (NT$)"}),
+        hide_index=True, use_container_width=True,
+    )
     st.caption("比較相鄰月份。缺少紀錄、缺匯率或帳戶不同的月份會跳過。")
 
 
@@ -821,7 +839,8 @@ def _render_tab_chart():
         return
 
     if view_user != "所有人":
-        plot_monthly_asset_changes(df_ranged)
+        active_ids = [cat["id"] for cat in get_my_categories()] if view_user == "我自己" else []
+        plot_monthly_asset_changes(df_ranged, active_ids)
 
     # ===== KPI 卡(只在「我自己」或單人時顯示) =====
     if view_user != "所有人":

@@ -40,6 +40,7 @@ function add(parent,tag,text='',cls=''){
 }
 const params=new URLSearchParams(location.search)
 const initialMonth=params.get('month')
+let rangeStart=params.get('from')
 let data,view=params.get('tab')==='assets'?'資產成長':'消費分布',span=6
 const colors=['#13816c','#d69038','#5582ca','#aa6a98','#73953a','#97734e']
 function draw(){
@@ -91,18 +92,30 @@ function draw(){
  }else{
  const controls=add(plot,'div','','pair')
  for(const n of [6,12]){
- const b=add(controls,'button',n+' 個月');b.setAttribute('aria-pressed',String(n===span));b.onclick=()=>{span=n;draw()}
+ const b=add(controls,'button',n+' 個月');b.setAttribute('aria-pressed',String(n===span));b.onclick=()=>{span=n;rangeStart=null;draw()}
  }
- const series=months.slice(-span)
+ const series=view==='資產成長'&&months.some(m=>m.month===rangeStart)?months.filter(m=>m.month>=rangeStart):months.slice(-span)
  if(view==='資產成長'){
  const max=Math.max(...series.map(r=>Math.abs(r.net)))
  for(const [index,r] of series.entries()){
  const previous=series[index-1]
- const change=r.net!=null&&previous?.net!=null?r.net-previous.net:null
- const delta=change==null?'':' ｜ 較上月 '+(change>0?'+':'')+fmt(change)
+ const detail=data.assetDetails?.[r.month]
+ const change=detail?.compare&&r.net!=null&&previous?.net!=null?r.net-previous.net:null
+ const delta=change==null?(index?' ｜ 不可比較':''):' ｜ 較上月 '+(change>0?'+':'')+fmt(change)
  bar(r.month,r.net,max,r.net<0?'#bf5757':colors[0],delta)
+ if(detail){
+ const panel=add(plot,'details')
+ add(panel,'summary',r.month+' 帳戶明細')
+ if(detail.missing.length)add(panel,'p','待補 '+detail.missing.join('、'))
+ const prior=new Map((data.assetDetails?.[previous?.month]?.accounts||[]).map(a=>[a.id,a]))
+ const accounts=[...detail.accounts].sort((a,b)=>change===null?b.twd-a.twd:Math.abs(b.twd-prior.get(b.id).twd)-Math.abs(a.twd-prior.get(a.id).twd))
+ for(const account of accounts){
+ const diff=change===null?'':' ｜ 變動 '+fmt(account.twd-prior.get(account.id).twd)
+ add(panel,'div',account.name+' ｜ NT$ '+fmt(account.twd)+diff+(account.currency==='USD'?' ｜ 匯率 '+fmt(account.rate):''))
  }
- add(plot,'small','變動以兩月已填資產合計計算。請用 Gemini 資產分析核對帳戶是否一致。')
+ }
+ }
+ add(plot,'small','選擇月份可看帳戶、匯率與待補資料。')
  }else{
  const max=Math.max(...series.flatMap(r=>[r.income,r.expense]))
  for(const r of series){

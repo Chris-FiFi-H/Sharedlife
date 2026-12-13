@@ -173,6 +173,18 @@ function reader(env: Record<string, string>, send: typeof fetch) {
 }
 const validMonth = (p: string, t: string) => /^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(p) && p <= t.slice(0, 7);
 type Reader = ReturnType<typeof reader>;
+type AssetAccount = { id: string; name: string; currency: string; rate: number; twd: number };
+type AssetCoverage = { complete: boolean; accountIds: Set<string> };
+function sameCoverage(a: AssetCoverage, b: AssetCoverage) {
+  return a.complete && b.complete && a.accountIds.size === b.accountIds.size &&
+    [...a.accountIds].every((id) => b.accountIds.has(id));
+}
+function assetRate(row: Row): number | null {
+  if (row.current_value == null || !Number.isFinite(Number(row.current_value))) return null;
+  if (row.currency === "TWD") return 1;
+  const rate = Number(row.exchange_rate);
+  return row.currency === "USD" && Number.isFinite(rate) && rate > 0 ? rate : null;
+}
 export async function charts(read: Reader, period: string, today: string, scope = "all") {
   const date = (offset: number, d = 1) =>
     new Date(Date.UTC(+period.slice(0, 4), +period.slice(5) - 1 + offset, d)).toISOString().slice(0, 10);
@@ -187,6 +199,7 @@ export async function charts(read: Reader, period: string, today: string, scope 
     ? Math.min(days.length, +date(0, 0).slice(-2))
     : +date(0, 0).slice(-2);
   let previous = 0, debt = 0;
+  const assetDetails: Record<string, { missing: string[]; accounts: AssetAccount[]; compare: boolean }> = {};
   if (scope !== "assets") {
     const flows = await read(
       "transactions",
@@ -208,16 +221,29 @@ export async function charts(read: Reader, period: string, today: string, scope 
     }
   }
   if (scope !== "flows") {
-    const data = await read(
-      "monthly_assets",
-      "select=year,month,current_value,exchange_rate,currency,asset_categories(section)&order=id&year=gte." +
-        date(-11).slice(0, 4) + "&year=lte." + period.slice(0, 4),
+    const [data, active] = await Promise.all([
+      read(
+        "monthly_assets",
+        "select=category_id,year,month,current_value,exchange_rate,currency,asset_categories(section,name)&order=id&year=gte." +
+          date(-11).slice(0, 4) + "&year=lte." + period.slice(0, 4),
+      ),
+      read("asset_categories", "select=id,name&is_active=eq.true&order=id"),
+    ]);
+    const rowsByMonth = new Map(
+      months.map((m) => [m.month, { accounts: [] as AssetAccount[], invalid: [] as string[] }]),
     );
     for (const r of data) {
       const row = months.find((m) => m.month === r.year + "-" + String(r.month).padStart(2, "0"));
-      if (!row || r.current_value == null) continue;
-      if (r.currency === "USD" && !(r.exchange_rate > 0)) throw Error("匯率缺漏");
-      const value = +r.current_value * (r.currency === "USD" ? +r.exchange_rate : 1);
+      if (!row) continue;
+      const group = rowsByMonth.get(row.month)!;
+      const name = String(r.asset_categories?.name ?? r.category_id ?? "未命名帳戶");
+      const rate = assetRate(r);
+      if (rate === null) {
+        group.invalid.push(name);
+        continue;
+      }
+      const value = +r.current_value * rate;
+      group.accounts.push({ id: String(r.category_id), name, currency: r.currency, rate, twd: value });
       row.net = (row.net ?? 0) + value;
       if (row !== months[11]) continue;
       if (value < 0) {
@@ -229,6 +255,23 @@ export async function charts(read: Reader, period: string, today: string, scope 
         "其他資產",
       ]]).get(r.asset_categories?.section) || "其他資產";
       assets.set(key, (assets.get(key) || 0) + value);
+    }
+    let previousCoverage: AssetCoverage | undefined;
+    for (const [month, group] of rowsByMonth) {
+      const ids = new Set(group.accounts.map((a) => a.id));
+      const missing = [
+        ...new Set([
+          ...group.invalid,
+          ...active.filter((a) => !ids.has(String(a.id))).map((a) => String(a.name)),
+        ]),
+      ];
+      const coverage = { complete: ids.size > 0 && !missing.length, accountIds: ids };
+      assetDetails[month] = {
+        missing,
+        accounts: group.accounts,
+        compare: !!previousCoverage && sameCoverage(coverage, previousCoverage),
+      };
+      previousCoverage = coverage;
     }
   }
   return {
@@ -242,6 +285,7 @@ export async function charts(read: Reader, period: string, today: string, scope 
     debt,
     categories: [...categories],
     assets: [...assets],
+    assetDetails,
   };
 }
 async function mini(req: Request, env: Record<string, string>, send: typeof fetch) {
@@ -392,9 +436,7 @@ export async function monthly(
   ]);
   const snapshots = (period: string) => {
     const rows = assets.filter((a) => a.year + "-" + String(a.month).padStart(2, "0") === period);
-    const valid = rows.filter((a) =>
-      a.current_value != null && (a.currency === "TWD" || a.currency === "USD" && a.exchange_rate > 0)
-    );
+    const valid = rows.filter((a) => assetRate(a) !== null);
     const missing = cats.filter((c) => !valid.some((a) => String(a.category_id) === String(c.id)));
     const parts = new Map<string, number>();
     let total = 0;
@@ -493,8 +535,7 @@ export async function monthly(
     } else lines.push("區間資料未齊或涵蓋帳戶不同，請先核對資產紀錄。");
     return { text: lines.join("\n"), reply_markup: buttons };
   }
-  const comparable = now.complete && last.complete && now.accountIds.size === last.accountIds.size &&
-    [...now.accountIds].every((id) => last.accountIds.has(id));
+  const comparable = sameCoverage(now, last);
   const categoriesDelta: AssetDelta[] = [...new Set([...now.parts.keys(), ...last.parts.keys()])].map(
     (category) => {
       const previous = last.parts.get(category) ?? 0;
@@ -810,8 +851,10 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       });
       return reply(out.text, {
         inline_keyboard: [[{
-          text: "查看同月資產圖表",
-          web_app: { url: origin + "/?view=charts&tab=assets&month=" + p },
+          text: "查看資產比較圖表",
+          web_app: {
+            url: origin + "/?view=charts&tab=assets&month=" + p + "&from=" + (range?.[0] ?? prior(p)),
+          },
         }]],
       });
     } catch {
