@@ -74,3 +74,24 @@ assert.match(fallback.text, /暫時無法取得/)
 samples.monthly_assets.pop()
 assert.match((await monthly(sampleRead, '2024-02', '2024-03-01', false, {...ai, assetOnly: true})).text, /資料未齊/)
 assert.equal(calls, 2)
+
+samples.monthly_assets = [1, 2, 3].map((month) => ({
+  year: 2024, month, category_id: 1, current_value: [100, 250, 200][month - 1], currency: 'TWD',
+}))
+const range = ['2024-01', '2024-02', '2024-03']
+let rangeCalls = 0
+const rangeAi = {...ai, range, async send(_url, options) {
+  rangeCalls++
+  const input = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text)
+  assert.deepEqual(input.months.map(m => [m.month, m.net, m.provisional]), [
+    ['2024-01', 100, false], ['2024-02', 250, false], ['2024-03', 200, true],
+  ])
+  assert.equal(input.months[1].categories['證券／投資'], 250)
+  assert.doesNotMatch(JSON.stringify(input), /國泰|category_id/)
+  return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '先升後降。'}]}}]})
+}}
+const analyzeRange = async () => (await monthly(sampleRead, '2024-03', '2024-03-15', false, rangeAi)).text
+assert.match(await analyzeRange(), /先升後降/)
+samples.monthly_assets.splice(1, 1)
+assert.match(await analyzeRange(), /2024-02 ｜ 資料未齊/)
+assert.equal(rangeCalls, 1)

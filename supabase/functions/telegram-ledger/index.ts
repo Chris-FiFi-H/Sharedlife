@@ -318,6 +318,9 @@ async function geminiAssetNote(
     netChange: number;
     complete: boolean;
     categories: AssetDelta[];
+  } | {
+    complete: true;
+    months: { month: string; net: number; categories: Record<string, number>; provisional: boolean }[];
   },
   send: typeof fetch,
 ): Promise<string | null> {
@@ -334,7 +337,7 @@ async function geminiAssetNote(
           systemInstruction: {
             parts: [{
               text:
-                "用繁體中文寫一句精簡的資產變化觀察。指出變動最大的分類和方向。金額由程式顯示，請勿重述數字。只能依據資料描述，不得猜測原因、把市值變化當成獲利，或提供投資建議。",
+                "用繁體中文寫一句精簡的資產變化觀察。有逐月資料時，描述整段趨勢和主要轉折；否則指出主要變動及方向。金額由程式顯示，請勿重述數字。只能依據資料描述，不得猜測原因、把市值變化當成獲利，或提供投資建議。",
             }],
           },
           contents: [{ parts: [{ text: JSON.stringify(summary) }] }],
@@ -359,7 +362,7 @@ export async function monthly(
   p: string,
   day: string,
   reminder = false,
-  ai?: { key?: string; send: typeof fetch; assetOnly?: boolean },
+  ai?: { key?: string; send: typeof fetch; assetOnly?: boolean; range?: string[] },
 ) {
   const fmt = (n: number) => n.toLocaleString("zh-TW", { maximumFractionDigits: 2 });
   const signed = (n: number) => (n > 0 ? "+" : "") + fmt(n);
@@ -369,7 +372,7 @@ export async function monthly(
   ]]);
   const label = (a: Row) =>
     (names.get(a.section) || "其他") + "｜" + String(a.name).replace(/[\r\n]/g, " ").slice(0, 35);
-  const start = prior(prior(prior(prior(prior(p)))));
+  const start = ai?.range?.[0] ?? prior(prior(prior(prior(prior(p)))));
   const [cats, assets] = await Promise.all([
     read("asset_categories", "select=id,name,section&is_active=eq.true&order=id"),
     read(
@@ -424,6 +427,38 @@ export async function monthly(
     resize_keyboard: true,
   };
   if (reminder) return { text: "📅 " + p + " 月底資產提醒\n" + notice, reply_markup: buttons };
+  if (ai?.range) {
+    const snapshotsByMonth = ai.range.map((month) => ({ month, ...snapshots(month) }));
+    const first = snapshotsByMonth[0];
+    const comparableRange = snapshotsByMonth.every((m) =>
+      m.complete && m.accountIds.size === first.accountIds.size &&
+      [...m.accountIds].every((id) => first.accountIds.has(id))
+    );
+    const series = snapshotsByMonth.map((m) => ({
+      month: m.month,
+      net: m.total,
+      categories: Object.fromEntries(m.parts),
+      provisional: m.month === day.slice(0, 7),
+    }));
+    const lines = ["資產區間分析 · " + first.month + " ～ " + p + " · NT$"];
+    for (const [index, m] of snapshotsByMonth.entries()) {
+      const previous = snapshotsByMonth[index - 1];
+      lines.push(
+        m.month + (series[index].provisional ? "（暫定）" : "") + " ｜ " +
+          (m.complete ? fmt(m.total) : "資料未齊") +
+          (comparableRange && previous ? "（較上月 " + signed(m.total - previous.total) + "）" : ""),
+      );
+    }
+    if (comparableRange) {
+      lines.push("區間淨變動 " + signed(now.total - first.total));
+      for (const category of new Set(series.flatMap((m) => Object.keys(m.categories)))) {
+        lines.push(category + " ｜ " + series.map((m) => fmt(m.categories[category] ?? 0)).join(" → "));
+      }
+      const note = await geminiAssetNote(ai.key, { complete: true, months: series }, ai.send);
+      lines.push(note ? "Gemini 觀察｜" + note : "Gemini 解讀暫時無法取得。");
+    } else lines.push("區間資料未齊或涵蓋帳戶不同，請先核對資產紀錄。");
+    return { text: lines.join("\n"), reply_markup: buttons };
+  }
   const comparable = now.complete && last.complete && now.accountIds.size === last.accountIds.size &&
     [...now.accountIds].every((id) => last.accountIds.has(id));
   const categoriesDelta: AssetDelta[] = [...new Set([...now.parts.keys(), ...last.parts.keys()])].map(
@@ -711,10 +746,33 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
   if (/^分析資產(?:\s|$)/.test(cmd)) {
-    const p = cmd.slice("分析資產".length).trim() || prior(day.slice(0, 7));
-    if (!validMonth(p, day)) return reply("請輸入「分析資產 2026-11」查詢已開始的月份。");
+    const input = cmd.slice("分析資產".length).trim() || prior(day.slice(0, 7));
+    const endpoints = /^(\d{4}-\d{2})\s*[~～]\s*(\d{4}-\d{2})$/.exec(input) ??
+      /^(\d{4})\s+(\d{1,2})\s*[~～]\s*(\d{1,2})\s*月$/.exec(input)?.map(
+        (v, i, fields) =>
+          i === 1
+            ? fields[1] + "-" + fields[2].padStart(2, "0")
+            : i === 2
+            ? fields[1] + "-" + fields[3].padStart(2, "0")
+            : v,
+      );
+    const p = endpoints?.[2] ?? input;
+    let range: string[] | undefined;
+    if (!validMonth(p, day)) return reply("請輸入「分析資產 2026-11」或「分析資產 2026-10~2026-12」。");
+    if (endpoints) {
+      const start = endpoints[1];
+      if (!validMonth(start, day) || start >= p) return reply("請選擇有效月份，且起月須早於迄月。");
+      range = [];
+      for (let month = p; month >= start && range.length <= 12; month = prior(month)) range.unshift(month);
+      if (range.length > 12) return reply("一次最多分析 12 個月。");
+    }
     try {
-      const out = await monthly(read, p, day, false, { key: env.GEMINI_API_KEY, send, assetOnly: true });
+      const out = await monthly(read, p, day, false, {
+        key: env.GEMINI_API_KEY,
+        send,
+        assetOnly: true,
+        range,
+      });
       return reply(out.text, out.reply_markup);
     } catch {
       return reply("資產分析讀取失敗，請稍後重試。");
