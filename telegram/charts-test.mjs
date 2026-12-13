@@ -41,3 +41,27 @@ assert.equal(get('input').value,'2026-01')
 assert.ok(get('nav button:last-child').disabled)
 w.close()
 console.log('Charts OK')
+
+const rangeUrl = 'https://example.invalid/?view=charts&tab=assets&month=2026-01&from=2025-11#tgWebAppData=test'
+const rangeDom = new JSDOM(fs.readFileSync('telegram/charts.html','utf8'), {
+  url: rangeUrl, runScripts: 'dangerously', beforeParse(window) {
+    window.fetch = async (_url, options) => {
+      assert.equal(JSON.parse(options.body).target, '2026-01')
+      const read = async table => table === 'asset_categories' ? [{id: 1, name: '測試證券'}]
+        : table === 'monthly_assets' ? [
+          {year: 2025, month: 11, category_id: 1, current_value: 10, currency: 'USD', exchange_rate: 30},
+          {year: 2025, month: 12, category_id: 1, current_value: 10, currency: 'USD', exchange_rate: 32},
+        ] : []
+      return Response.json(await charts(read, '2026-01', '2026-01-12'))
+    }
+  },
+})
+await wait()
+const rangePlot = rangeDom.window.document.querySelector('.plot')
+assert.equal(rangePlot.querySelectorAll('details').length, 3)
+assert.match(rangePlot.textContent, /較上月 \+20/)
+assert.match(rangePlot.textContent, /匯率 32/)
+assert.match(rangePlot.textContent, /待補 測試證券/)
+assert.match(rangePlot.textContent, /不可比較/)
+assert.doesNotMatch(rangePlot.textContent, /2025-10/)
+rangeDom.window.close()
