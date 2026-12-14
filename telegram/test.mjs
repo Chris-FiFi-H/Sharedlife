@@ -328,3 +328,10 @@ for (const [origin, status] of [["https://chris-fifi-h.github.io", 204], ["https
   }), env, () => assert.fail());
   assert.equal(unsigned.status, 403);
 }
+for (const [span, start] of [[3, "1969-11"], [6, "1969-08"]]) {
+  const result = await query("分析資產 近" + span + "個月", []);
+  assert.match(result.text, /1970-01（暫定）/);
+  const url = new URL(result.reply_markup.inline_keyboard[0][0].web_app.url);
+  assert.equal(url.searchParams.get("from"), start);
+  assert.equal(url.searchParams.get("month"), "1970-01");
+}

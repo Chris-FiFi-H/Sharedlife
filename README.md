@@ -318,3 +318,5 @@ flowchart LR
 - 在 GitHub 的 Settings → Pages 將 Source 設為 GitHub Actions，再執行 Telegram Mini App Pages 工作流程。
 - 工作流程只發布圖表及資產表單的 HTML，並填入公開 API 端點。資產資料仍由 Edge Function 驗證 Telegram 簽章與擁有者後提供。
 - 先確認 Pages 的圖表與表單回傳 HTTP 200，再發布更新後的 telegram-ledger，讓機器人開始使用新網址。
+
+Telegram 資產管理提供「分析資產 近3個月」與「分析資產 近6個月」快捷鍵。兩者包含本月，本月顯示暫定，圖表使用相同區間。
