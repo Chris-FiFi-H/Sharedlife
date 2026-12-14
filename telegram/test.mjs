@@ -134,7 +134,7 @@ params.set("query_id", "changed");
 assert.ok(!await verifyMini(params.toString(), "42", pub));
 assert.equal(
   (await query("修改資產", [])).reply_markup.inline_keyboard[1][0].web_app.url,
-  "https://sharedlife-fifi.streamlit.app/?view=tg",
+  "https://chris-fifi-h.github.io/Sharedlife/assets.html",
 );
 const asset = { id: "6", name: "現金", value: "100", rate: "1", currency: "TWD", cost: "10", version: "v1" };
 let saved = [];
@@ -290,7 +290,7 @@ assert.match((await query("每日支出", flowTest)).text, /1日  30/);
 assert.match((await query("月份比較", flowTest)).text, /支出差額 30/);
 assert.match((await query("資產配置", [])).text, /未填/);
 assert.ok((await buttons("📈 統計圖表")).includes("資產成長"));
-assert.match((await query("互動儀表板", [])).reply_markup.inline_keyboard[0][0].web_app.url, /view=charts/);
+assert.match((await query("互動儀表板", [])).reply_markup.inline_keyboard[0][0].web_app.url, /charts\.html/);
 assert.equal(
   (await handle(
     new Request("https://example.invalid/?mini=1", {
@@ -318,3 +318,13 @@ assert.match(
 );
 assert.match((await query("搜尋 2026-11-15~2026-11-01", [])).text, /起日/);
 assert.match((await query("搜尋 2026-13", [])).text, /有效月份/);
+for (const [origin, status] of [["https://chris-fifi-h.github.io", 204], ["https://example.org", 403]]) {
+  const url = "https://example.invalid/?mini=1";
+  const preflight = await handle(new Request(url, { method: "OPTIONS", headers: { origin } }), env, () => assert.fail());
+  assert.equal(preflight.status, status);
+  if (status === 204) assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  const unsigned = await handle(new Request(url, {
+    method: "POST", headers: { origin }, body: JSON.stringify({ dashboard: true, init: "invalid" }),
+  }), env, () => assert.fail());
+  assert.equal(unsigned.status, 403);
+}

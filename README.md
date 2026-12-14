@@ -302,7 +302,7 @@ A:可以,Streamlit 預設就響應式設計。直接在手機瀏覽器開網址�
 flowchart LR
     Web[Streamlit 資產走勢] --> DB[(Supabase 月資產與帳戶分類)]
     Bot[Telegram 資產分析] --> Edge[telegram-ledger Edge Function]
-    Bot -->|帶入起月與迄月| Mini[Streamlit 承載的 Telegram Mini App]
+    Bot -->|帶入起月與迄月| Mini[GitHub Pages Telegram Mini App]
     Mini -->|驗證 Telegram 私聊身分| Edge
     Edge --> DB
     Edge -->|僅資產分類彙總| AI[Gemini]
@@ -313,3 +313,8 @@ flowchart LR
 - Edge Function 的 `assetRate` 和 `sameCoverage` 集中處理換算與月份比較，供資產圖表和 Gemini 資產分析使用。網站按相同原則檢查資料。
 - 差額需要相鄰月份有相同帳戶、有效金額和匯率。個人視圖還會檢查當前啟用的帳戶。Mini App 的已填小計可展開核對帳戶與匯率，缺漏或不可比較時會提示。
 - 驗證可執行 `python -m unittest discover -s tests`、`node telegram/test.mjs`、`node telegram/monthly-test.mjs` 及 `node telegram/charts-test.mjs`。圖表測試需要 jsdom。
+
+### Mini App 獨立部署
+- 在 GitHub 的 Settings → Pages 將 Source 設為 GitHub Actions，再執行 Telegram Mini App Pages 工作流程。
+- 工作流程只發布圖表及資產表單的 HTML，並填入公開 API 端點。資產資料仍由 Edge Function 驗證 Telegram 簽章與擁有者後提供。
+- 先確認 Pages 的圖表與表單回傳 HTTP 200，再發布更新後的 telegram-ledger，讓機器人開始使用新網址。
