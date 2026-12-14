@@ -25,6 +25,18 @@
 #sl-charts .columns{display:flex;height:150px;align-items:end;gap:2px;margin:20px 0 8px}
 #sl-charts .columns button{min-height:0;padding:0;border:0;background:var(--leaf);border-radius:4px 4px 0 0;height:100%;flex:1}
 #sl-charts .columns button:focus{outline:2px solid var(--gold)}
+#sl-charts{box-sizing:border-box;padding:16px 12px 24px;font:17px/1.55 system-ui,sans-serif;color:#162b28;background:#fff;color-scheme:light}
+#sl-charts header{font-size:22px;line-height:1.3}
+#sl-charts button,#sl-charts input,#sl-charts select{min-height:48px;font-size:16px}
+#sl-charts :is(button,input,select,summary):focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+#sl-charts nav{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px}
+#sl-charts .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#sl-charts button,#sl-charts input{border-color:#647e77;background:#f1f6f4}
+#sl-charts .pair,#sl-charts small{font-size:16px}
+#sl-charts .bar{height:12px;background:#d9e5e1}
+#sl-charts details{border:1px solid #bccfc8;border-radius:10px;margin:8px 0 14px;overflow-wrap:anywhere}
+#sl-charts summary{box-sizing:border-box;min-height:48px;padding:10px 12px;background:#edf5f2;cursor:pointer;font-weight:600}
+#sl-charts details div{padding:6px 12px}
 </style>
 <script>
 (()=>{

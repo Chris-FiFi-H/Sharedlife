@@ -56,6 +56,19 @@
 #sl-mini dialog{box-sizing:border-box;width:min(92vw,480px);overflow-wrap:anywhere;padding:16px}
 #sl-mini dialog button:first-of-type{background:#e4eee9;color:#105540}
 #sl-mini footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#sl-mini{box-sizing:border-box;padding:16px 12px 24px;font:17px/1.55 system-ui,sans-serif;color:#162b28;background:#fff;color-scheme:light}
+#sl-mini header{font-size:22px;line-height:1.3}
+#sl-mini button,#sl-mini input,#sl-mini select{min-height:48px;font-size:16px}
+#sl-mini :is(button,input,select,summary):focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+#sl-mini label,#sl-mini small,#sl-mini .badge,#sl-mini #sl-toggle{font-size:16px}
+#sl-mini input,#sl-mini select{border-color:#647e77;background:#f6faf8}
+#sl-mini summary{min-height:48px;background:#edf5f2}
+#sl-mini footer{background:#fff}
+@media(max-width:480px){
+ #sl-mini .picker{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ #sl-mini .picker button{grid-column:1/-1}
+ #sl-mini .fields{grid-template-columns:minmax(0,1fr)}
+}
 </style>
 <script>
 (()=>{
