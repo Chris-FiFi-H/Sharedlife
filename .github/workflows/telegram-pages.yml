@@ -1,0 +1,35 @@
+name: Telegram Mini App Pages
+on:
+  push:
+    branches: [master]
+    paths:
+      - telegram/assets.html
+      - telegram/charts.html
+      - .github/workflows/telegram-pages.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: telegram-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build static Mini App
+        run: |
+          mkdir -p public
+          for page in assets charts; do
+            sed 's|__FUNCTION_URL__|https://wempeuocofqeqmyktixc.supabase.co/functions/v1/telegram-ledger|g' "telegram/${page}.html" > "public/${page}.html"
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deployment

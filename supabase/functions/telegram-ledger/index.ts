@@ -94,6 +94,8 @@ type Snapshot = { period: string; rows: Asset[]; duplicate?: boolean };
 const encoder = new TextEncoder();
 const prod = "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d";
 const origin = "https://sharedlife-fifi.streamlit.app";
+const miniRoot = "https://chris-fifi-h.github.io/Sharedlife/";
+const miniOrigin = new URL(miniRoot).origin;
 export async function verifyMini(raw: string, owner: string, publicHex = prod) {
   try {
     const p = new URLSearchParams(raw);
@@ -289,14 +291,16 @@ export async function charts(read: Reader, period: string, today: string, scope 
   };
 }
 async function mini(req: Request, env: Record<string, string>, send: typeof fetch) {
+  const caller = req.headers.get("origin");
   const headers = {
-    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Origin": caller === miniOrigin ? miniOrigin : origin,
+    "Vary": "Origin",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "content-type",
     "Cache-Control": "no-store",
   };
   const fail = (status: number) => new Response(null, { status, headers });
-  if (req.headers.get("origin") !== origin) return fail(403);
+  if (caller !== origin && caller !== miniOrigin) return fail(403);
   if (req.method === "OPTIONS") return fail(204);
   if (req.method !== "POST") return fail(405);
   try {
@@ -853,7 +857,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
         inline_keyboard: [[{
           text: "查看資產比較圖表",
           web_app: {
-            url: origin + "/?view=charts&tab=assets&month=" + p + "&from=" + (range?.[0] ?? prior(p)),
+            url: miniRoot + "charts.html?tab=assets&month=" + p + "&from=" + (range?.[0] ?? prior(p)),
           },
         }]],
       });
@@ -873,7 +877,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   }
   if (cmd === "互動儀表板") {
     return reply("在 Telegram 內查看收支與資產圖表。", {
-      inline_keyboard: [[{ text: "開啟財務儀表板", web_app: { url: origin + "/?view=charts" } }]],
+      inline_keyboard: [[{ text: "開啟財務儀表板", web_app: { url: miniRoot + "charts.html" } }]],
     });
   }
   if (cmd === "統計圖表") {
@@ -1202,7 +1206,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
         {
           inline_keyboard: [[{ text: "網站版（本月）", url: url.href }], [{
             text: "在 Telegram 內修改",
-            web_app: { url: origin + "/?view=tg" + (formCmd[3] ? "&target=" + target : "") },
+            web_app: { url: miniRoot + "assets.html" + (formCmd[3] ? "?target=" + target : "") },
           }]],
         },
       );
