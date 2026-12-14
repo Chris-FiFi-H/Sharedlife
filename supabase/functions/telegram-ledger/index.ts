@@ -826,7 +826,15 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
   if (/^分析資產(?:\s|$)/.test(cmd)) {
-    const input = cmd.slice("分析資產".length).trim() || prior(day.slice(0, 7));
+    const argument = cmd.slice("分析資產".length).trim();
+    const shortcut = /^近([36])個月$/.exec(argument);
+    const currentMonth = day.slice(0, 7);
+    let input = argument || prior(currentMonth);
+    if (shortcut) {
+      let startMonth = currentMonth;
+      for (let i = 1; i < Number(shortcut[1]); i++) startMonth = prior(startMonth);
+      input = startMonth + "~" + currentMonth;
+    }
     const endpoints = /^(\d{4}-\d{2})\s*[~～]\s*(\d{4}-\d{2})$/.exec(input) ??
       /^(\d{4})\s+(\d{1,2})\s*[~～]\s*(\d{1,2})\s*月$/.exec(input)?.map(
         (v, i, fields) =>
@@ -1005,7 +1013,13 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   if (cmd === "資產管理") {
     return reply(
       "可輸入「修改資產 11/15」指定日期。",
-      keys(["更新本月資產"], ["我的資產", "資產變化"], ["分析資產"], back),
+      keys(
+        ["更新本月資產"],
+        ["我的資產", "資產變化"],
+        ["分析資產"],
+        ["分析資產 近3個月", "分析資產 近6個月"],
+        back,
+      ),
     );
   }
   if (cmd === "記帳說明") {
