@@ -26,7 +26,11 @@ jobs:
         run: |
           mkdir -p public
           for page in assets charts; do
-            sed 's|__FUNCTION_URL__|https://wempeuocofqeqmyktixc.supabase.co/functions/v1/telegram-ledger|g' "telegram/${page}.html" > "public/${page}.html"
+            {
+              printf '%s\n' '<!doctype html>' '<html lang="zh-Hant"><head><meta charset="utf-8">' '<meta name="viewport" content="width=device-width, initial-scale=1">' '<title>Sharedlife</title></head><body>'
+              sed 's|__FUNCTION_URL__|https://wempeuocofqeqmyktixc.supabase.co/functions/v1/telegram-ledger|g' "telegram/${page}.html"
+              printf '%s\n' '</body></html>'
+            } > "public/${page}.html"
           done
       - uses: actions/upload-pages-artifact@v3
         with:
