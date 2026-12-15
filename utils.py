@@ -216,8 +216,6 @@ def render_sidebar():
 
 def inject_metric_card_css():
     """注入 metric_card 的 CSS、PWA 相關 meta、手機體驗微調。每個 page 需要呼叫一次。"""
-    if st.session_state.get("_metric_css_injected"):
-        return
     st.markdown("""
 <!-- PWA / iOS Add to Home Screen 支援 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,51 +225,49 @@ def inject_metric_card_css():
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
 <style>
-/* ====== Metric card ====== */
-.sl-metric {
-    padding: 0.5em 0.25em;
-    line-height: 1.2;
+/* Common web controls and asset metrics */
+.stMain :is(button, [data-testid="stPageLink"] a, [data-baseweb="tab"]) {
+    min-height: 48px;
 }
-.sl-metric-label {
-    font-size: 0.85em;
-    opacity: 0.7;
-    margin-bottom: 4px;
+.stMain :is(button, a, input):focus-visible {
+    outline: 3px solid #2467ba;
+    outline-offset: 2px;
+}
+.sl-metric {
+    padding: 0.85rem;
+    border: 1px solid #81968d;
+    border-radius: 12px;
+    background: var(--secondary-background-color);
+    color: var(--text-color);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+.sl-metric-label, .sl-metric-delta-pos, .sl-metric-delta-neg, .sl-metric-delta-off {
+    font-size: 1rem;
 }
 .sl-metric-value {
-    font-size: 1.5em;
-    font-weight: 600;
-    line-height: 1.2;
+    font-size: clamp(1.25rem, 2.6vw, 1.65rem);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
 }
-.sl-metric-delta-pos { color: #10b981; font-size: 0.85em; margin-top: 2px; }
-.sl-metric-delta-neg { color: #ef4444; font-size: 0.85em; margin-top: 2px; }
-.sl-metric-delta-off { opacity: 0.7; font-size: 0.85em; margin-top: 2px; }
+.sl-metric-delta-pos { color: var(--green-text-color, #086248); }
+.sl-metric-delta-neg { color: var(--red-text-color, #a62437); }
 
-/* ====== 手機體驗微調 ====== */
-@media (max-width: 768px) {
-    /* 主按鈕變大,符合 tap target 標準 */
-    .stButton button[kind="primary"] {
-        min-height: 44px;
-        font-size: 1em;
+@media (max-width: 600px) {
+    .stMainBlockContainer { padding-inline: 1rem; }
+    .stMain input { font-size: 1rem; }
+    .stMain [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .sl-metric) {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+        gap: 0.65rem;
     }
-    /* 縮小 metric 大小,讓多個 metric 不要爆版 */
-    .sl-metric-value {
-        font-size: 1.2em;
+    .stMain [data-testid="stColumn"]:has(.sl-metric) {
+        width: 100%;
+        min-width: 0;
     }
-    .sl-metric-label {
-        font-size: 0.75em;
-    }
-    /* tab 標籤更密集 */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 0.25rem;
-    }
-    /* 標題小一點 */
-    h1 { font-size: 1.6rem !important; }
-    h2 { font-size: 1.3rem !important; }
-    h3 { font-size: 1.1rem !important; }
 }
 </style>
 """, unsafe_allow_html=True)
-    st.session_state._metric_css_injected = True
 
 
 def metric_card(container, label, value, delta=None, delta_color="normal"):

@@ -318,3 +318,5 @@ flowchart LR
 - 在 GitHub 的 Settings → Pages 將 Source 設為 GitHub Actions，再執行 Telegram Mini App Pages 工作流程。
 - 工作流程只發布圖表及資產表單的 HTML，並填入公開 API 端點。資產資料仍由 Edge Function 驗證 Telegram 簽章與擁有者後提供。
 - 先確認 Pages 的圖表與表單回傳 HTTP 200，再發布更新後的 telegram-ledger，讓機器人開始使用新網址。
+
+網站的亮色與深色配色和基準字級由 `.streamlit/config.toml` 管理。首頁與功能頁使用 `utils.py` 的共用樣式管理手機留白、按鈕觸控區和指標卡的欄數。
