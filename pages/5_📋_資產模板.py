@@ -730,18 +730,48 @@ def _render_tab_monthly():
 # =====================================================================
 #  Tab 2:資產走勢
 # =====================================================================
-def plot_monthly_asset_changes(records, active_ids=()):
+def asset_month_quality(records, active_ids):
+    groups = {month: group for month, group in records.groupby("年月")}
+    coverage = {}
+    required = set(active_ids)
+    for period in pd.period_range(min(groups), max(groups), freq="M"):
+        month = str(period)
+        rows = groups.get(month)
+        if rows is None:
+            coverage[month] = ("無月度紀錄", set())
+            continue
+        ids = set(rows["category_id"])
+        numeric = pd.to_numeric(rows["current_value"], errors="coerce")
+        fx = pd.to_numeric(rows["exchange_rate"], errors="coerce")
+        valid = numeric.notna() & ~numeric.isin([float("inf"), float("-inf")]) & (
+            rows["currency"].eq("TWD") | (rows["currency"].eq("USD") & fx.gt(0) & fx.lt(float("inf")))
+        )
+        reason = ""
+        if not valid.all():
+            reason = "金額或匯率不完整"
+        elif len(ids) != len(rows):
+            reason = "同一帳戶有重複紀錄"
+        elif not required.issubset(ids):
+            reason = f"缺少 {len(required - ids)} 個啟用帳戶"
+        coverage[month] = (reason, ids)
+    return groups, coverage
+
+
+def plot_monthly_asset_changes(groups, coverage):
     st.subheader("每月資產增減來源")
-    months = {key: group for key, group in records.groupby("年月")}
     changes = []
     details = {}
-    for month in pd.period_range(min(months), max(months), freq="M"):
-        current, previous = months.get(str(month)), months.get(str(month - 1))
-        if current is None or previous is None:
+    skipped = []
+    for month, (reason, ids) in coverage.items():
+        prior = str(pd.Period(month, freq="M") - 1)
+        if prior not in coverage:
             continue
-        current_ids = set(current["category_id"])
-        if current_ids != set(previous["category_id"]) or not set(active_ids).issubset(current_ids):
+        prior_reason, prior_ids = coverage[prior]
+        why = reason or (f"上月{prior_reason}" if prior_reason else "")
+        if why or ids != prior_ids:
+            skipped.append({"月份": month, "不可比較原因": why or "兩月帳戶不同"})
             continue
+        current, previous = groups[month], groups[prior]
         pair = pd.concat([current.assign(direction=1), previous.assign(direction=-1)])
         valid_fx = pair["currency"].eq("TWD") | (
             pair["currency"].eq("USD") & pd.to_numeric(pair["exchange_rate"], errors="coerce").gt(0)
@@ -753,6 +783,9 @@ def plot_monthly_asset_changes(records, active_ids=()):
         comparison = current.merge(previous[["category_id", "TWD"]], on="category_id", suffixes=("", "_previous"))
         comparison["變動 (NT$)"] = comparison["TWD"] - comparison["TWD_previous"]
         details[str(month)] = comparison
+    if skipped:
+        with st.expander(f"不可比較的月份（{len(skipped)}）", expanded=not changes):
+            st.dataframe(pd.DataFrame(skipped), hide_index=True, use_container_width=True)
     if not changes:
         st.info("這個區間需要至少兩個相鄰月份，且兩月紀錄的帳戶一致。")
         return
@@ -840,7 +873,8 @@ def _render_tab_chart():
 
     if view_user != "所有人":
         active_ids = [cat["id"] for cat in get_my_categories()] if view_user == "我自己" else []
-        plot_monthly_asset_changes(df_ranged, active_ids)
+        month_groups, coverage = asset_month_quality(df_ranged, active_ids)
+        plot_monthly_asset_changes(month_groups, coverage)
 
     # ===== KPI 卡(只在「我自己」或單人時顯示) =====
     if view_user != "所有人":
@@ -861,11 +895,14 @@ def _render_tab_chart():
             k1, k2, k3, k4 = st.columns(4)
             metric_card(k1, f"最新 ({monthly_total.index[-1]})",
                 f"NT$ {latest_total:,.0f}",)
+            comparable = len(coverage) > 1 and all(
+                not reason and ids == coverage[monthly_total.index[0]][1] for reason, ids in coverage.values()
+            )
             metric_card(k2, "區間變化",
-                f"NT$ {change:+,.0f}",
+                f"NT$ {change:+,.0f}" if comparable else "不可比較",
                 delta=f"{(change / abs(first_total) * 100):+.1f}%"
-                if first_total != 0 else None,)
-            metric_card(k3, "平均月增", f"NT$ {avg_change:+,.0f}")
+                if comparable and first_total != 0 else None,)
+            metric_card(k3, "平均每月變動", f"NT$ {avg_change:+,.0f}" if comparable else "—")
             metric_card(k4, "最高 / 最低",
                 f"{high_month}",
                 delta=f"低點 {low_month}",
