@@ -320,11 +320,45 @@ assert.match((await query("搜尋 2026-11-15~2026-11-01", [])).text, /起日/);
 assert.match((await query("搜尋 2026-13", [])).text, /有效月份/);
 for (const [origin, status] of [["https://chris-fifi-h.github.io", 204], ["https://example.org", 403]]) {
   const url = "https://example.invalid/?mini=1";
-  const preflight = await handle(new Request(url, { method: "OPTIONS", headers: { origin } }), env, () => assert.fail());
+  const preflight = await handle(
+    new Request(url, { method: "OPTIONS", headers: { origin } }),
+    env,
+    () => assert.fail(),
+  );
   assert.equal(preflight.status, status);
   if (status === 204) assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
-  const unsigned = await handle(new Request(url, {
-    method: "POST", headers: { origin }, body: JSON.stringify({ dashboard: true, init: "invalid" }),
-  }), env, () => assert.fail());
+  const unsigned = await handle(
+    new Request(url, {
+      method: "POST",
+      headers: { origin },
+      body: JSON.stringify({ dashboard: true, init: "invalid" }),
+    }),
+    env,
+    () => assert.fail(),
+  );
   assert.equal(unsigned.status, 403);
 }
+
+const geminiQuestion = async (text, upstream = 200) => {
+  let calls = 0;
+  const response = await handle(
+    new Request("https://example.invalid", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
+      body: JSON.stringify({ message: { ...msg, text } }),
+    }),
+    { ...env, GEMINI_API_KEY: "fixture" },
+    async (url, init) => {
+      calls++;
+      assert.match(url, /^https:\/\/generativelanguage.googleapis.com\//);
+      assert.deepEqual(JSON.parse(init.body).contents, [{ parts: [{ text: "什麼是匯率？" }] }]);
+      return Response.json({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: "貨幣之間的換算比率。" }] } }],
+      }, { status: upstream });
+    },
+  );
+  return { text: (await response.json()).text, calls };
+};
+assert.match((await geminiQuestion("湯圓什麼是匯率？")).text, /貨幣之間/);
+assert.match((await geminiQuestion("湯圓 什麼是匯率？", 429)).text, /稍後重試/);
+assert.equal((await geminiQuestion("湯圓")).calls, 0);

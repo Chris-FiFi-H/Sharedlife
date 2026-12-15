@@ -331,3 +331,7 @@ flowchart LR
     Analysis --> Detail[月度增減與帳戶明細]
     Tests[Python 單元測試] --> Analysis
 ```
+
+### Telegram 問 Gemini
+
+在既有綁定的私聊輸入「問 Gemini 什麼是匯率？」或使用 \`/gemini\`。每次只傳送該則問題給 Google Gemini。問答與財務分析共用 Edge Function 的 Gemini 呼叫程式；資產查詢請使用原本的「分析資產」。
