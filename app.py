@@ -73,12 +73,22 @@ if get_current_user():
         st.query_params["view"] = "monthly"
         st.rerun()
 
-    st.page_link("pages/1_💰_我的記帳.py", label="我的記帳", icon="💰")
-    st.page_link("pages/5_📋_資產模板.py", label="資產走勢與明細", icon="📋")
-    st.page_link("pages/4_📊_圖表分析.py", label="收支圖表", icon="📊")
-    st.page_link("pages/6_💼_收支與預測.py", label="收支與預測", icon="💼")
-    st.page_link("pages/2_📔_我的日誌.py", label="我的日誌", icon="📔")
-    st.page_link("pages/3_🌐_公開總覽.py", label="公開總覽", icon="🌐")
+    with st.container(key="home_navigation"):
+        left, right = st.columns(2)
+        with left:
+            st.page_link("pages/1_💰_我的記帳.py", label="我的記帳", icon="💰")
+        with right:
+            st.page_link("pages/5_📋_資產模板.py", label="資產走勢與明細", icon="📋")
+        left, right = st.columns(2)
+        with left:
+            st.page_link("pages/4_📊_圖表分析.py", label="收支圖表", icon="📊")
+        with right:
+            st.page_link("pages/6_💼_收支與預測.py", label="收支與預測", icon="💼")
+        left, right = st.columns(2)
+        with left:
+            st.page_link("pages/2_📔_我的日誌.py", label="我的日誌", icon="📔")
+        with right:
+            st.page_link("pages/3_🌐_公開總覽.py", label="公開總覽", icon="🌐")
 
     render_sidebar()
 

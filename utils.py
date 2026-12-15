@@ -221,7 +221,7 @@ def inject_metric_card_css():
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sharedlife">
-<meta name="theme-color" content="#3b82f6">
+<meta name="theme-color" content="#57382d">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
 <style>
@@ -230,12 +230,12 @@ def inject_metric_card_css():
     min-height: 48px;
 }
 .stMain :is(button, a, input):focus-visible {
-    outline: 3px solid #2467ba;
+    outline: 3px solid var(--primary-color, #8a5c49);
     outline-offset: 2px;
 }
 .sl-metric {
     padding: 0.85rem;
-    border: 1px solid #81968d;
+    border: 1px solid var(--border-color, #9a7b6b);
     border-radius: 12px;
     background: var(--secondary-background-color);
     color: var(--text-color);
@@ -250,12 +250,31 @@ def inject_metric_card_css():
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
-.sl-metric-delta-pos { color: var(--green-text-color, #086248); }
+.sl-metric-delta-pos { color: var(--text-color); font-weight: 650; }
 .sl-metric-delta-neg { color: var(--red-text-color, #a62437); }
 
+ .st-key-home_navigation [data-testid="stPageLink"] a {
+    padding: 0.65rem 0.85rem;
+    border: 1px solid var(--border-color, #9a7b6b);
+    border-radius: 12px;
+    background: var(--secondary-background-color);
+    color: var(--text-color);
+    text-decoration: none;
+}
+.st-key-home_navigation [data-testid="stPageLink"] a:hover {
+    border-color: var(--primary-color);
+}
 @media (max-width: 600px) {
     .stMainBlockContainer { padding-inline: 1rem; }
-    .stMain input { font-size: 1rem; }
+    .stMain :is(input, select, textarea) { font-size: 1rem; }
+    .stMain [data-baseweb="tab-list"] { overflow-x: auto; }
+    .stMain [data-baseweb="tab"] { flex-shrink: 0; }
+    .st-key-home_navigation [data-testid="stHorizontalBlock"] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+    .st-key-home_navigation [data-testid="stColumn"] { width: 100%; min-width: 0; }
     .stMain [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .sl-metric) {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));

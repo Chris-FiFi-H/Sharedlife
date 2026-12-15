@@ -335,3 +335,5 @@ flowchart LR
 ### Telegram 問 Gemini
 
 在既有綁定的私聊輸入「問 Gemini 什麼是匯率？」或使用 \`/gemini\`。每次只傳送該則問題給 Google Gemini。問答與財務分析共用 Edge Function 的 Gemini 呼叫程式；資產查詢請使用原本的「分析資產」。
+
+網站採用深摩卡與暖米白主題。亮色和深色的配色由 `.streamlit/config.toml` 管理，手機首頁使用單欄入口、桌面使用雙欄，響應式規則集中於共用網站樣式。
