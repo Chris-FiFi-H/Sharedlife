@@ -43,6 +43,19 @@ st.markdown("""
 [data-baseweb="select"] input:focus {
     outline: none !important;
 }
+@media (max-width: 640px) {
+    [class*="st-key-asset_full_"] [data-testid="stHorizontalBlock"] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.65rem;
+        padding: 0.75rem;
+        border: 1px solid var(--border-color, #9a7b6b);
+        border-radius: 12px;
+    }
+    [class*="st-key-asset_full_"] [data-testid="stColumn"] { width: 100%; min-width: 0; }
+    [class*="st-key-asset_full_"] [data-testid="stColumn"]:first-child,
+    [class*="st-key-asset_full_"] [data-testid="stColumn"]:last-child { grid-column: 1 / -1; }
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -391,12 +404,12 @@ def _render_tab_monthly():
     def render_diff_html(curr_twd, prev_twd):
         """產生「比上月 +X」的 HTML 小字。"""
         if prev_twd is None:
-            return "<small style='opacity:0.5;'>(上月無資料)</small>"
+            return "<small style='color:var(--text-color);'>(上月無資料)</small>"
         diff = curr_twd - prev_twd
         if abs(diff) < 0.01:
-            return "<small style='opacity:0.5;'>= 上月</small>"
+            return "<small style='color:var(--text-color);'>= 上月</small>"
         sign = "▲" if diff > 0 else "▼"
-        color = "#10b981" if diff > 0 else "#ef4444"
+        color = "var(--text-color)" if diff > 0 else "var(--red-text-color, #a62437)"
         return f"<small style='color:{color};'>{sign} {diff:+,.0f}</small>"
 
     # ---------- 依 section 渲染 ----------
@@ -546,21 +559,21 @@ def _render_tab_monthly():
             else:
                 if cat["has_cost_value"]:
                     # 投資帳戶:名稱 / 幣別 / 成本 / 現值 / 匯率 / TWD+差額
-                    cols = st.columns([1.8, 1.2, 1.5, 1.5, 1.2, 2.3])
+                    cols = st.container(key=f"asset_full_{base_key}").columns([1.8, 1.2, 1.5, 1.5, 1.2, 2.3])
                     cols[0].markdown(f"**{cat['name']}**")
                     currency = cols[1].selectbox(
                         "幣別",
                         ["TWD", "USD"],
                         index=0 if default_curr == "TWD" else 1,
                         key=f"{base_key}_curr",
-                        label_visibility="collapsed",
+                        label_visibility="visible",
                     )
                     cost = cols[2].number_input(
                         "成本",
                         step=100,
                         value=int(default_cost),
                         key=f"{base_key}_cost",
-                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        label_visibility="visible",
                         format="%d",
                         help="允許負數",
                     )
@@ -569,7 +582,7 @@ def _render_tab_monthly():
                         step=100,
                         value=int(default_value),
                         key=f"{base_key}_value",
-                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        label_visibility="visible",
                         format="%d",
                         help="允許負數(負債)",
                     )
@@ -580,7 +593,7 @@ def _render_tab_monthly():
                             step=0.1,
                             value=default_rate if default_rate > 0 else 31.5,
                             key=f"{base_key}_rate",
-                            label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                            label_visibility="visible",
                         )
                     else:
                         cols[4].markdown("&nbsp;")
@@ -599,21 +612,21 @@ def _render_tab_monthly():
                     )
                 else:
                     # 一般帳戶:名稱 / 幣別 / 金額 / 匯率 / TWD+差額
-                    cols = st.columns([1.8, 1.2, 2, 1.5, 2.5])
+                    cols = st.container(key=f"asset_full_{base_key}").columns([1.8, 1.2, 2, 1.5, 2.5])
                     cols[0].markdown(f"**{cat['name']}**")
                     currency = cols[1].selectbox(
                         "幣別",
                         ["TWD", "USD"],
                         index=0 if default_curr == "TWD" else 1,
                         key=f"{base_key}_curr",
-                        label_visibility="collapsed",
+                        label_visibility="visible",
                     )
                     current_value = cols[2].number_input(
                         "金額",
                         step=100,
                         value=int(default_value),
                         key=f"{base_key}_value",
-                        label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                        label_visibility="visible",
                         format="%d",
                         help="允許負數",
                     )
@@ -624,7 +637,7 @@ def _render_tab_monthly():
                             step=0.1,
                             value=default_rate if default_rate > 0 else 31.5,
                             key=f"{base_key}_rate",
-                            label_visibility="visible" if cat == cats_in_section[0] else "collapsed",
+                            label_visibility="visible",
                         )
                     else:
                         cols[3].markdown("&nbsp;")
@@ -871,7 +884,7 @@ def _render_tab_chart():
     else:
         total_by_month = df_ranged.groupby("年月")["TWD"].sum().reset_index()
         fig = px.line(total_by_month, x="年月", y="TWD", markers=True)
-        fig.update_traces(line_color="#3b82f6", line_width=3)
+        fig.update_traces(line_color="#865b47", line_width=3)
     fig.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.4)
     fig.update_layout(height=380, hovermode="x unified")
     st.plotly_chart(fig, use_container_width=True, key="chart_total")
@@ -890,7 +903,7 @@ def _render_tab_chart():
                     x=diff_df["年月"],
                     y=diff_df["變化"],
                     marker_color=[
-                        "#10b981" if v >= 0 else "#ef4444" for v in diff_df["變化"]
+                        "#956449" if v >= 0 else "#ef4444" for v in diff_df["變化"]
                     ],
                     text=diff_df["變化"].apply(lambda v: f"{v:+,.0f}"),
                     textposition="outside",
@@ -916,8 +929,8 @@ def _render_tab_chart():
             y="TWD",
             color="section_name",
             color_discrete_map={
-                "帳戶資產": "#3b82f6",
-                "投資帳戶": "#10b981",
+                "帳戶資產": "#865b47",
+                "投資帳戶": "#956449",
                 "其他項目": "#f59e0b",
                 "信用卡消費": "#ec4899",
             },
@@ -940,7 +953,7 @@ def _render_tab_chart():
         fig3.add_trace(go.Scatter(
             x=inv_monthly["年月"], y=inv_monthly["TWD"],
             name="現值", mode="lines+markers",
-            line=dict(color="#10b981", width=3),
+            line=dict(color="#956449", width=3),
             fill="tonexty", fillcolor="rgba(16,185,129,0.15)",
         ))
         fig3.update_layout(height=350, hovermode="x unified")
@@ -952,7 +965,7 @@ def _render_tab_chart():
         fig4.add_trace(go.Bar(
             x=inv_monthly["年月"], y=inv_monthly["損益"],
             marker_color=[
-                "#10b981" if v >= 0 else "#ef4444"
+                "#956449" if v >= 0 else "#ef4444"
                 for v in inv_monthly["損益"]
             ],
             text=inv_monthly["損益"].apply(lambda v: f"{v:+,.0f}"),
@@ -1221,7 +1234,7 @@ def _render_tab_combined():
             y=monthly_total.values,
             mode="lines+markers",
             name="共同合計",
-            line=dict(width=4, color="#3b82f6"),
+            line=dict(width=4, color="#865b47"),
         )
     )
     fig_trend.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.4)
@@ -1240,7 +1253,7 @@ def _render_tab_combined():
                 x=diff_df["年月"],
                 y=diff_df["變化"],
                 marker_color=[
-                    "#10b981" if v >= 0 else "#ef4444" for v in diff_df["變化"]
+                    "#956449" if v >= 0 else "#ef4444" for v in diff_df["變化"]
                 ],
                 text=diff_df["變化"].apply(lambda v: f"{v:+,.0f}"),
                 textposition="outside",
@@ -1334,8 +1347,8 @@ def _render_tab_combined():
                 hole=0.4,
                 color="分區名",
                 color_discrete_map={
-                    "帳戶資產": "#3b82f6",
-                    "投資帳戶": "#10b981",
+                    "帳戶資產": "#865b47",
+                    "投資帳戶": "#956449",
                     "其他項目": "#f59e0b",
                     "信用卡消費": "#ec4899",
                 },
