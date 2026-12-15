@@ -6,7 +6,10 @@ from datetime import date
 from utils import get_supabase, get_current_user, require_login, render_sidebar
 
 
+from utils import inject_metric_card_css
+
 st.set_page_config(page_title="我的日誌", page_icon="📔", layout="wide")
+inject_metric_card_css()
 
 require_login()
 render_sidebar()

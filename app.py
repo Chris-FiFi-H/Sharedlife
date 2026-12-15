@@ -6,6 +6,7 @@
 import streamlit as st
 from utils import (
     get_supabase,
+    inject_metric_card_css,
     get_current_user,
     logout,
     render_sidebar,
@@ -33,6 +34,8 @@ if st.query_params.get("view") in ("tg", "charts"):
                 unsafe_allow_javascript=True)
     st.link_button("使用 Sharedlife 網站登入", "https://sharedlife-fifi.streamlit.app/?view=monthly")
     st.stop()
+
+inject_metric_card_css()
 
 # Cookie manager 必須在這裡初始化(讓 component 開始載入)
 get_cookie_manager()

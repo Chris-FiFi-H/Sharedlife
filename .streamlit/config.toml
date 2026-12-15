@@ -3,3 +3,19 @@ toolbarMode = "minimal"
 
 [theme]
 primaryColor = "#147D64"
+
+baseFontSize = 17
+
+[theme.light]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF5F2"
+textColor = "#162B28"
+greenColor = "#086248"
+redColor = "#A62437"
+
+[theme.dark]
+backgroundColor = "#10211E"
+secondaryBackgroundColor = "#1C322D"
+textColor = "#E9F5F0"
+greenColor = "#71DFB6"
+redColor = "#FF9BA3"
