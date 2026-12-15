@@ -2,20 +2,20 @@
 toolbarMode = "minimal"
 
 [theme]
-primaryColor = "#147D64"
-
 baseFontSize = 17
 
 [theme.light]
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#EEF5F2"
-textColor = "#162B28"
-greenColor = "#086248"
-redColor = "#A62437"
+primaryColor = "#57382D"
+backgroundColor = "#FFFCF8"
+secondaryBackgroundColor = "#F1E7DD"
+textColor = "#32211B"
+borderColor = "#9A7B6B"
+chartCategoricalColors = ["#57382D", "#996044", "#725574", "#495A74", "#AE7B39"]
 
 [theme.dark]
-backgroundColor = "#10211E"
-secondaryBackgroundColor = "#1C322D"
-textColor = "#E9F5F0"
-greenColor = "#71DFB6"
-redColor = "#FF9BA3"
+primaryColor = "#E9BFA6"
+backgroundColor = "#241915"
+secondaryBackgroundColor = "#3B2A23"
+textColor = "#FFF1E5"
+borderColor = "#AB8978"
+chartCategoricalColors = ["#E9BFA6", "#DB9568", "#C8A4D0", "#A8BADD", "#E2BB75"]
