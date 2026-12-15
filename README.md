@@ -321,4 +321,13 @@ flowchart LR
 
 網站的亮色與深色配色和基準字級由 `.streamlit/config.toml` 管理。首頁與功能頁使用 `utils.py` 的共用樣式管理手機留白、按鈕觸控區和指標卡的欄數。
 
-網站資產走勢的 `asset_month_quality` 同時供月度來源圖及區間摘要判斷月份是否可比較。畫面可展開查看缺月、缺帳戶或無效匯率等原因。
+網站的 `asset_analysis.py` 同時供月度來源圖及區間摘要判斷月份是否可比較。畫面可展開查看缺月、缺帳戶或無效匯率等原因。
+
+```mermaid
+flowchart LR
+    DB[(Supabase)] --> Page[Streamlit 資產頁]
+    Page --> Analysis[asset_analysis.py]
+    Analysis --> Summary[區間比較]
+    Analysis --> Detail[月度增減與帳戶明細]
+    Tests[Python 單元測試] --> Analysis
+```
