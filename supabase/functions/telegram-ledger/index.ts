@@ -381,6 +381,22 @@ async function geminiAssetNote(
   },
   send: typeof fetch,
 ): Promise<string | null> {
+  return generateGeminiText(
+    key,
+    send,
+    JSON.stringify(summary),
+    "用繁體中文分成三段，每段一至兩句，標題為「整體趨勢」「存款與證券」「台股／美股與匯率」。說明最大的變化、逐月轉折，以及銀行存款和證券是否同方向。存款餘額變化不等於收支結餘。investments 按計價幣別彙總，fxEffectTwd 是用本期原幣市值估算的匯率換算影響。可描述台幣或美元計價證券及匯率方向，不能把幣別當市場歸屬，也不能猜測台股、美股、入出金或市場價格造成的比例。沒有持倉、市場標籤與交易資料就直說無法判定。暫定月份應指出。金額由程式顯示，請勿重述數字。禁止投資建議。",
+    950,
+  );
+}
+
+async function generateGeminiText(
+  key: string | undefined,
+  send: typeof fetch,
+  input: string,
+  instruction: string,
+  maxLength: number,
+): Promise<string | null> {
   if (!key?.trim()) return null;
   try {
     const response = await send(
@@ -393,11 +409,10 @@ async function geminiAssetNote(
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text:
-                "用繁體中文分成三段，每段一至兩句，標題為「整體趨勢」「存款與證券」「台股／美股與匯率」。說明最大的變化、逐月轉折，以及銀行存款和證券是否同方向。存款餘額變化不等於收支結餘。investments 按計價幣別彙總，fxEffectTwd 是用本期原幣市值估算的匯率換算影響。可描述台幣或美元計價證券及匯率方向，不能把幣別當市場歸屬，也不能猜測台股、美股、入出金或市場價格造成的比例。沒有持倉、市場標籤與交易資料就直說無法判定。暫定月份應指出。金額由程式顯示，請勿重述數字。禁止投資建議。",
+              text: instruction,
             }],
           },
-          contents: [{ parts: [{ text: JSON.stringify(summary) }] }],
+          contents: [{ parts: [{ text: input }] }],
           generationConfig: { maxOutputTokens: 768 },
         }),
       },
@@ -406,7 +421,7 @@ async function geminiAssetNote(
     const part = (await response.json()).candidates?.[0];
     if (part?.finishReason !== "STOP") return null;
     const note = part.content?.parts?.find((p: { thought?: boolean; text?: string }) => !p.thought)?.text;
-    return typeof note === "string" && note.trim().length <= 950
+    return typeof note === "string" && note.trim().length <= maxLength
       ? note.replace(/[ \t]+/g, " ").trim() || null
       : null;
   } catch {
@@ -822,6 +837,21 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       return reply("無法確認結果，請先查詢「最近10筆」，核對後再補記。");
     }
   };
+  const geminiCommand = /^湯圓([\s\S]*)$/.exec(cmd);
+  if (geminiCommand) {
+    const question = geminiCommand[1]?.trim();
+    if (!question) return reply("請輸入「湯圓 你的問題」。問題內容會送給 Google Gemini。");
+    if (question.length > 1000) return reply("問題最多 1,000 字，請縮短後再試。");
+    if (!env.GEMINI_API_KEY?.trim()) return reply("Gemini 尚未設定。");
+    const answer = await generateGeminiText(
+      env.GEMINI_API_KEY,
+      send,
+      question,
+      "以繁體中文直接回答問題。以千字內為目標，保留重要限制，遇到不確定的資訊就說明。你無法存取使用者的帳本或執行任何操作。",
+      3500,
+    );
+    return reply(answer ? "Gemini 回覆\n\n" + answer : "Gemini 暫時沒有回應，請稍後重試。");
+  }
   const back = ["功能選單"];
   if (/^(\/start|\/help|功能選單|主選單)$/.test(cmd)) return reply("選擇功能，或直接輸入「午餐120」。");
 
