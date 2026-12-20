@@ -338,3 +338,20 @@ flowchart LR
 在綁定帳號的 Telegram 私聊輸入「功能選單」。點「修改資產」可開啟本月表單，並在 Mini App 內切換月份或日期。點「問 Gemini」會顯示用法。送出「湯圓 什麼是匯率？」、「問 Gemini 什麼是匯率？」或 `/gemini 什麼是匯率？` 時，Edge Function 會把問題正文交給 Google Gemini。資產資料比較仍使用「分析資產」。
 
 網站採用深摩卡與暖米白主題。亮色和深色的配色由 `.streamlit/config.toml` 管理，手機首頁使用單欄入口、桌面使用雙欄，響應式規則集中於共用網站樣式。
+
+
+### Telegram 附近美食
+
+在私人對話選「附近美食」後分享位置，或輸入 `附近美食 台北車站 拉麵`。
+分享的位置先取約略座標，再向 Google Maps 查詢約一公里內的餐廳。
+機器人不保存位置。店家清單最多五筆，包含可取得的地址、評分、目前營業狀態與地圖連結。
+
+```mermaid
+flowchart LR
+    Chat["Telegram 私聊"] --> Edge["telegram-ledger · 既有帳號檢查"]
+    Edge --> Food["food-command.ts · 指令與回覆"]
+    Food --> Places["food-places.ts · 店家查詢"]
+    Places --> Maps["Google Places API"]
+```
+
+部署與設定方式見 [Telegram 附近美食設定](telegram/README.md#附近美食)。

@@ -1,3 +1,5 @@
+import { foodCommand } from "./food-command.ts";
+
 const expense = {
   飲食: /飲食|早餐|午餐|晚餐|宵夜|咖啡|飲料|餐費/,
   交通: /交通|捷運|公車|車票|加油|計程車/,
@@ -748,10 +750,14 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const menu = keys(["✍️ 快速記帳", "📊 財務總覽"], ["🔍 收支查詢", "💰 資產管理"], [
     "📈 統計圖表",
     "📖 記帳說明",
-  ], ["📅 財務月報"], ["修改資產", "問 Gemini"]);
+  ], ["📅 財務月報"], ["修改資產", "問 Gemini"],
+    ...(env.GOOGLE_PLACES_API_KEY?.trim() ? [["附近美食"]] : []),
+  );
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
   const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📈|📖|📅) /, "");
+  const food = await foodCommand(cmd, m.location, env.GOOGLE_PLACES_API_KEY, send);
+  if (food) return reply(food.text, food.markup);
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: env.BOT_TZ || "Asia/Taipei" })
     .format(new Date(m.date * 1000));
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
