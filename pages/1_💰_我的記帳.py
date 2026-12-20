@@ -110,8 +110,34 @@ if transactions:
 
     st.markdown("---")
 
+    st.html("""
+    <style>
+    [class*="st-key-ledger_record_"] [data-testid="stText"] {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    @media (max-width: 640px) {
+        .st-key-ledger_column_headings { display: none; }
+        [class*="st-key-ledger_record_"] [data-testid="stHorizontalBlock"] {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem;
+            border: 1px solid var(--border-color, #9a7b6b);
+            border-radius: 12px;
+            padding: 0.75rem;
+        }
+        [class*="st-key-ledger_record_"] [data-testid="stColumn"] {
+            width: 100%;
+            min-width: 0;
+        }
+        [class*="st-key-ledger_record_"] [data-testid="stColumn"]:nth-child(4) {
+            grid-column: 1 / -1;
+        }
+    }
+    </style>
+    """)
     # 表頭
-    h = st.columns([1.5, 1.2, 1.5, 3, 0.7])
+    h = st.container(key="ledger_column_headings").columns([1.5, 1.2, 1.5, 3, 0.7])
     h[0].markdown("**日期**")
     h[1].markdown("**類型/分類**")
     h[2].markdown("**金額**")
@@ -120,7 +146,7 @@ if transactions:
 
     # 每一筆顯示為一個 row
     for tx in transactions:
-        cols = st.columns([1.5, 1.2, 1.5, 3, 0.7])
+        cols = st.container(key=f"ledger_record_{tx['id']}").columns([1.5, 1.2, 1.5, 3, 0.7])
         cols[0].text(tx["transaction_date"])
 
         type_emoji = "💸" if tx["type"] == "expense" else "💰"
