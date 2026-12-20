@@ -751,12 +751,12 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     "📈 統計圖表",
     "📖 記帳說明",
   ], ["📅 財務月報"], ["修改資產", "問 Gemini"],
-    ...(env.GOOGLE_PLACES_API_KEY?.trim() ? [["附近美食"]] : []),
+    ["附近美食"],
   );
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
   const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📈|📖|📅) /, "");
-  const food = await foodCommand(cmd, m.location, env.GOOGLE_PLACES_API_KEY, send);
+  const food = await foodCommand(cmd, m.location, send);
   if (food) return reply(food.text, food.markup);
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: env.BOT_TZ || "Asia/Taipei" })
     .format(new Date(m.date * 1000));

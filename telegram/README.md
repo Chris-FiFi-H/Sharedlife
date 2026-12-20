@@ -17,11 +17,12 @@
 
 ## 附近美食
 
-1. 在自己的 Google Cloud 專案啟用 **Places API (New)**。Google 要求計費帳戶，請先確認用量與價格。建立只允許 Places API 的伺服器端金鑰。
-2. 在 Supabase Edge Function Secrets 設置 `GOOGLE_PLACES_API_KEY`。缺少金鑰時，主選單不顯示附近美食。
-3. 從 repo 根目錄部署整個函式目錄，包含 `index.ts`、`food-command.ts` 和 `food-places.ts`。使用 Supabase CLI 時執行 `supabase functions deploy telegram-ledger --project-ref <project-ref> --no-verify-jwt`，沿用既有 Telegram webhook 驗證。若使用 Dashboard，需在部署前把三個檔案都放入函式編輯器。
-4. 在綁定的私人對話輸入 `功能選單`，確認可選「附近美食」。用 `附近美食 台北車站 拉麵` 驗證地標查詢。在 Telegram 手機版使用「分享目前位置」驗證定位查詢。
+附近美食使用 Photon 辨識大台北地標，並用 Overpass 讀取 OpenStreetMap 店家資料。一般個人使用不需要 API 金鑰或計費帳戶。公共服務可能限流或暫停。
 
-定位先四捨五入到小數點後三位，直接向 Google 查約一公里內的餐廳。地標查詢只傳送搜尋文字。附近美食不寫入 Sharedlife 資料庫，也不會呼叫 Gemini。
+1. 從 repo 根目錄部署完整函式目錄，包含 `index.ts`、`food-command.ts` 和 `food-places.ts`。使用 Supabase CLI 時執行 `supabase functions deploy telegram-ledger --project-ref <project-ref> --no-verify-jwt`，沿用既有 Telegram webhook 驗證。使用 Dashboard 時，請在部署前將三個檔案放入函式編輯器。
+2. 在綁定的私人對話輸入 `功能選單`，確認出現「附近美食」。送出 `附近美食 台北車站` 查附近店家，或送 `附近美食 台北車站 / 拉麵` 篩選店名與類型。用 Telegram 手機版的「分享目前位置」驗證定位。
+3. 若舊版已設定 `GOOGLE_PLACES_API_KEY`，此功能已不使用該金鑰。
 
-離線驗證使用 Node 24 執行 `node telegram/food-test.mjs`，不需要 Google 金鑰。
+定位先四捨五入到小數點後三位，再查一公里內的餐廳、咖啡館與速食店。手動查詢只將地標交給 Photon，餐點關鍵字在函式內篩選。清單提供估計直線距離與 OpenStreetMap 連結，營業時間以店家公告為準。附近美食不寫入 Sharedlife 資料庫，也不會呼叫 Gemini。
+
+離線驗證使用 Node 24 執行 `node telegram/food-test.mjs`。

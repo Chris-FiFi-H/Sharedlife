@@ -7,7 +7,6 @@ const env = {
   SHAREDLIFE_USER_ID: "member",
   SUPABASE_URL: "https://example.invalid",
   SUPABASE_SERVICE_ROLE_KEY: "test",
-  GOOGLE_PLACES_API_KEY: "places-fixture",
 };
 const message = {
   from: { id: 42, is_bot: false },
@@ -26,12 +25,9 @@ const json = async (...args) => (await call(...args)).json();
 const menu = await json({ text: "/start" });
 assert.ok(menu.reply_markup.keyboard.flat().includes("附近美食"));
 const help = await json({ text: "附近美食" });
-assert.match(help.text, /約略位置.*Google Maps/);
+assert.match(help.text, /約略位置.*OpenStreetMap/);
 assert.equal(help.reply_markup.keyboard[0][0].request_location, true);
 
-const disabled = { ...env, GOOGLE_PLACES_API_KEY: "" };
-assert.match((await json({ text: "附近美食" }, undefined, disabled)).text, /尚未設定/);
-assert.ok(!(await json({ text: "/start" }, undefined, disabled)).reply_markup.keyboard.flat().includes("附近美食"));
 assert.match((await json({ location: { latitude: 200, longitude: 121 } })).text, /無法讀取定位/);
 
 const position = { latitude: 25.047829, longitude: 121.517021 };
@@ -41,29 +37,40 @@ for (const fields of [
   { forward_origin: { type: "user" }, location: position },
 ]) assert.equal((await call(fields)).status, 204);
 
-const place = { id: "fixture-id", displayName: { text: "測試拉麵" }, rating: 4.3 };
+const ramen = {
+  type: "node", id: 123, lat: 25.0483, lon: 121.517,
+  tags: { name: "測試拉麵", amenity: "restaurant", cuisine: "ramen" },
+};
+const cafe = {
+  type: "way", id: 456, center: { lat: 25.0471, lon: 121.517 },
+  tags: { name: "測試咖啡", amenity: "cafe" },
+};
+const nearbyResult = () => Response.json({ elements: [cafe, ramen] });
 const nearby = await json({ location: position }, async (url, init) => {
-  assert.equal(url, "https://places.googleapis.com/v1/places:searchNearby");
-  assert.equal(init.headers["X-Goog-Api-Key"], env.GOOGLE_PLACES_API_KEY);
-  assert.deepEqual(JSON.parse(init.body).locationRestriction.circle, {
-    center: { latitude: 25.048, longitude: 121.517 },
-    radius: 1000,
-  });
-  assert.ok(!init.body.includes("member"));
-  return Response.json({ places: [place] });
+  assert.equal(url.origin, "https://overpass.openstreetmap.fr");
+  assert.match(init.body.get("data"), /around:1000,25.048,121.517/);
+  assert.ok(!init.body.get("data").includes(String(position.latitude)));
+  return nearbyResult();
 });
-assert.match(nearby.text, /測試拉麵[\s\S]*未確認 · 評分 4.3\/5/);
-const map = new URL(nearby.reply_markup.inline_keyboard[0][0].url);
-assert.equal(map.origin, "https://www.google.com");
-assert.equal(map.searchParams.get("query_place_id"), "fixture-id");
+assert.match(nearby.text, /OpenStreetMap contributors[\s\S]*1\. 測試拉麵[\s\S]*直線約 33 公尺[\s\S]*2\. 測試咖啡/);
+assert.equal(nearby.reply_markup.inline_keyboard[0][0].url, "https://www.openstreetmap.org/node/123");
+assert.equal(nearby.reply_markup.inline_keyboard[1][0].url, "https://www.openstreetmap.org/way/456");
 
-const landmark = { text: "附近美食 台北車站 拉麵" };
-const result = await json(landmark, async (url, init) => {
-  assert.equal(url, "https://places.googleapis.com/v1/places:searchText");
-  assert.match(JSON.parse(init.body).textQuery, /台北車站 拉麵/);
-  return Response.json({ places: [{ ...place, currentOpeningHours: { openNow: false } }] });
-});
-assert.match(result.text, /目前未營業/);
-assert.match((await json(landmark, async () => Response.json({}))).text, /查不到/);
+const landmark = { text: "附近美食 台北車站 / 拉麵" };
+const geocode = { features: [{ geometry: { coordinates: [121.517, 25.048] } }] };
+const lookup = (data) => async (url) => {
+  if (url.hostname === "photon.komoot.io") {
+    assert.equal(url.searchParams.get("q"), "台北車站");
+    return Response.json(geocode);
+  }
+  assert.ok(!String(url).includes(encodeURIComponent("拉麵")));
+  return Response.json(data);
+};
+const result = await json(landmark, lookup({ elements: [cafe, ramen] }));
+assert.match(result.text, /測試拉麵/);
+assert.doesNotMatch(result.text, /測試咖啡/);
+assert.match((await json(landmark, async () => Response.json({ features: [] }))).text, /找不到.*地標/);
+assert.match((await json(landmark, lookup({ elements: [cafe] }))).text, /查不到/);
+assert.match((await json(landmark, lookup({ elements: [], remark: "timeout" }))).text, /暫時無法/);
 assert.match((await json(landmark, async () => new Response(null, { status: 429 }))).text, /暫時無法/);
 console.log("Food search webhook tests passed");

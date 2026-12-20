@@ -9,34 +9,35 @@ const shortcuts = {
 export async function foodCommand(
   command: string,
   location: unknown,
-  apiKey: string | undefined,
   send: typeof fetch,
 ) {
   const match = /^附近美食(?:\s+([\s\S]+))?$/.exec(command);
   if (!match && location === undefined) return;
-  const sample = "也可輸入「附近美食 台北車站 拉麵」，用地標查詢。";
-  const key = apiKey?.trim();
-  if (!key) return { text: "附近美食尚未設定店家查詢服務。" };
-  const landmark = match?.[1]?.trim();
+  const sample = "也可輸入「附近美食 台北車站 / 拉麵」，用地標查詢。";
+  const input = match?.[1]?.trim() ?? "";
+  if (input.length > 100) return { text: "地標與餐點關鍵字最多 100 字。" };
+  const [landmark, ...keywords] = input.split("/").map((part) => part.trim());
+  const keyword = keywords.join("/");
+  if (input && !landmark) return { text: "請先輸入地標。" + sample };
   const point = location === undefined ? null : approximateLocation(location);
   if (location !== undefined && !point) return { text: "無法讀取定位。" + sample };
-  const search = point ? { point } : landmark ? { landmark } : null;
+  const search = point ? { point } : landmark ? { landmark, keyword } : null;
   if (!search) {
     return {
-      text: "點「分享目前位置」，機器人會使用約略位置向 Google Maps 查詢附近餐廳。" + sample,
+      text: "點「分享目前位置」，機器人會使用約略位置向 OpenStreetMap 的公共查詢服務查詢附近餐廳。" + sample,
       markup: shortcuts,
     };
   }
-  if (landmark && landmark.length > 100) return { text: "地標與餐點關鍵字最多 100 字。" };
   try {
-    const places = await findFood(search, key, send);
+    const places = await findFood(search, send);
+    if (!places) return { text: "找不到這個大台北地標。請換個名稱或分享目前位置。" };
     if (!places.length) return { text: "查不到符合條件的店家。試試其他地標或餐點關鍵字。" };
-    const lines = places.map(({ name, address, rating, hours }, i) =>
-      [`${i + 1}. ${name}`, address, [hours, rating == null ? null : `評分 ${rating}/5`].filter(Boolean).join(" · ")]
+    const lines = places.map(({ name, address, distance, category }, i) =>
+      [`${i + 1}. ${name}`, address, `直線約 ${distance} 公尺 · ${category}`]
         .filter(Boolean).join("\n")
     );
     return {
-      text: ["附近美食｜Google Maps", ...lines].join("\n\n"),
+      text: ["附近美食｜© OpenStreetMap contributors", ...lines, "距離為估算。營業時間請向店家確認。"].join("\n\n"),
       markup: { inline_keyboard: places.map(({ mapUrl }, i) => [{ text: `查看地圖 ${i + 1}`, url: mapUrl }]) },
     };
   } catch {

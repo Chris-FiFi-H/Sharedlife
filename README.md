@@ -342,16 +342,17 @@ flowchart LR
 
 ### Telegram 附近美食
 
-在私人對話選「附近美食」後分享位置，或輸入 `附近美食 台北車站 拉麵`。
-分享的位置先取約略座標，再向 Google Maps 查詢約一公里內的餐廳。
-機器人不保存位置。店家清單最多五筆，包含可取得的地址、評分、目前營業狀態與地圖連結。
+在私人對話選「附近美食」後分享位置，或輸入 `附近美食 台北車站 / 拉麵`。
+分享的位置先取約略座標，再用 OpenStreetMap 資料查詢約一公里內的餐廳。手動輸入的地標限大台北地區。
+機器人不保存位置。店家清單最多五筆，包含可取得的地址、餐飲類型、估計直線距離與地圖連結。營業狀態請向店家確認。
 
 ```mermaid
 flowchart LR
     Chat["Telegram 私聊"] --> Edge["telegram-ledger · 既有帳號檢查"]
     Edge --> Food["food-command.ts · 指令與回覆"]
     Food --> Places["food-places.ts · 店家查詢"]
-    Places --> Maps["Google Places API"]
+    Places --> Photon["Photon · 地標定位"]
+    Places --> Overpass["Overpass · OpenStreetMap 店家資料"]
 ```
 
 部署與設定方式見 [Telegram 附近美食設定](telegram/README.md#附近美食)。
