@@ -216,37 +216,41 @@ with tab_flows:
 
         st.divider()
 
-        # 清單
+        st.html("""
+        <style>
+        [class*="st-key-flow_record_"] [data-testid="stText"] {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+        </style>
+        """)
         for ftype, ftype_label in FLOW_TYPE_OPTIONS:
             ftype_flows = [f for f in flows if f["flow_type"] == ftype]
             if not ftype_flows:
                 continue
             st.markdown(f"#### {ftype_label}")
             for f in ftype_flows:
-                with st.container():
-                    cols = st.columns([2, 1.5, 1.5, 1.5, 1, 0.6])
-                    cols[0].markdown(f"**{f['name']}**")
+                flow_id = f["id"]
+                active_key = f"active_{flow_id}"
+                confirm_key = f"confirm_del_flow_{flow_id}"
+                is_active = f.get("is_active", True)
 
-                    amt_str = f"{f['currency']} {f['amount']:,.0f}"
+                with st.container(key=f"flow_record_{flow_id}", border=True, gap="small"):
+                    amount = f"{f['currency']} {f['amount']:,.0f}"
                     if f["currency"] == "USD":
-                        amt_str += f" (NT$ {flow_twd_amount(f):,.0f})"
-                    cols[1].markdown(amt_str)
-
-                    period = f"{f['start_year']}/{f['start_month']:02d} ~ "
-                    period += (
+                        amount += f"（NT$ {flow_twd_amount(f):,.0f}）"
+                    end = (
                         f"{f['end_year']}/{f['end_month']:02d}"
-                        if f.get("end_year") else "進行中"
+                        if f.get("end_year") and f.get("end_month") else "進行中"
                     )
-                    cols[2].markdown(f"<small>{period}</small>", unsafe_allow_html=True)
+                    with st.container(horizontal=True, horizontal_alignment="distribute"):
+                        st.text(f["name"])
+                        st.text(amount)
+                    st.text(f"期間：{f['start_year']}/{f['start_month']:02d} ～ {end}")
+                    if f.get("notes"):
+                        st.text(f"備註：{f['notes']}")
 
-                    cols[3].markdown(
-                        f"<small>{f.get('notes') or ''}</small>",
-                        unsafe_allow_html=True,
-                    )
-
-                    # active toggle
-                    active_key = f"active_{f['id']}"
-                    def _toggle_active(fid=f["id"], key=active_key):
+                    def _toggle_active(fid=flow_id, key=active_key, previous=is_active):
                         new_val = st.session_state[key]
                         try:
                             get_supabase().table("recurring_flows").update(
@@ -254,31 +258,31 @@ with tab_flows:
                             ).eq("id", fid).execute()
                             st.toast(f"已{'啟用' if new_val else '停用'}", icon="✅")
                         except Exception as e:
-                            st.error(f"更新失敗:{e}")
+                            st.session_state[key] = previous
+                            st.toast(f"更新失敗：{e}", icon="⚠️")
 
-                    cols[4].toggle(
-                        "啟用",
-                        value=f.get("is_active", True),
-                        key=active_key,
-                        on_change=_toggle_active,
-                        label_visibility="collapsed",
-                    )
-
-                    # 刪除(二次確認)
-                    confirm_key = f"confirm_del_flow_{f['id']}"
-                    if st.session_state.get(confirm_key):
-                        if cols[5].button("✓", key=f"yes_{f['id']}", type="primary"):
-                            try:
-                                get_supabase().table("recurring_flows").delete().eq(
-                                    "id", f["id"]
-                                ).execute()
+                    with st.container(horizontal=True, vertical_alignment="center"):
+                        st.toggle(
+                            "啟用",
+                            value=is_active,
+                            key=active_key,
+                            on_change=_toggle_active,
+                        )
+                        if st.session_state.get(confirm_key):
+                            if st.button("取消", key=f"cancel_{flow_id}"):
                                 st.session_state.pop(confirm_key, None)
-                                st.toast("已刪除", icon="✅")
                                 st.rerun()
-                            except Exception as e:
-                                st.error(f"刪除失敗:{e}")
-                    else:
-                        if cols[5].button("🗑️", key=f"del_{f['id']}"):
+                            if st.button("確認刪除", key=f"yes_{flow_id}", type="primary"):
+                                try:
+                                    get_supabase().table("recurring_flows").delete().eq(
+                                        "id", flow_id
+                                    ).execute()
+                                    st.session_state.pop(confirm_key, None)
+                                    st.toast("已刪除", icon="✅")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"刪除失敗：{e}")
+                        elif st.button("刪除", key=f"del_{flow_id}"):
                             st.session_state[confirm_key] = True
                             st.rerun()
 
