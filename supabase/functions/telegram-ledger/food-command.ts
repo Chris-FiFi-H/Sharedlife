@@ -1,4 +1,4 @@
-import { approximateLocation, findFood } from "./food-places.ts";
+import { approximateLocation, findFood, logFoodFailure } from "./food-places.ts";
 
 const shortcuts = {
   keyboard: [[{ text: "分享目前位置", request_location: true }], ["功能選單"]],
@@ -29,18 +29,20 @@ export async function foodCommand(
     };
   }
   try {
-    const places = await findFood(search, send);
-    if (!places) return { text: "找不到這個大台北地標。請換個名稱或分享目前位置。" };
+    const result = await findFood(search, send);
+    if (!result) return { text: "找不到這個大台北地標。請換個名稱或分享目前位置。" };
+    const { places, relaxed } = result;
     if (!places.length) return { text: "查不到符合條件的店家。試試其他地標或餐點關鍵字。" };
     const lines = places.map(({ name, address, distance, category }, i) =>
       [`${i + 1}. ${name}`, address, `直線約 ${distance} 公尺 · ${category}`]
         .filter(Boolean).join("\n")
     );
     return {
-      text: ["附近美食｜© OpenStreetMap contributors", ...lines, "距離為估算。營業時間請向店家確認。"].join("\n\n"),
+      text: ["附近美食｜© OpenStreetMap contributors", ...(relaxed ? ["備援資料無法確認餐點關鍵字，以下是附近店家。"] : []), ...lines, "距離為估算。營業時間請向店家確認。"].join("\n\n"),
       markup: { inline_keyboard: places.map(({ mapUrl }, i) => [{ text: `查看地圖 ${i + 1}`, url: mapUrl }]) },
     };
-  } catch {
+  } catch (error) {
+    logFoodFailure("request", error);
     return { text: "店家查詢暫時無法使用，請稍後再試。" };
   }
 }

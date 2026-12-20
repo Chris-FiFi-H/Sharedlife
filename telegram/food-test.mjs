@@ -56,11 +56,11 @@ assert.match(nearby.text, /OpenStreetMap contributors[\s\S]*1\. 測試拉麵[\s\
 assert.equal(nearby.reply_markup.inline_keyboard[0][0].url, "https://www.openstreetmap.org/node/123");
 assert.equal(nearby.reply_markup.inline_keyboard[1][0].url, "https://www.openstreetmap.org/way/456");
 
-const landmark = { text: "附近美食 台北車站 / 拉麵" };
+const landmark = { text: "附近美食 台北火車站 / 拉麵" };
 const geocode = { features: [{ geometry: { coordinates: [121.517, 25.048] } }] };
 const lookup = (data) => async (url) => {
   if (url.hostname === "photon.komoot.io") {
-    assert.equal(url.searchParams.get("q"), "台北車站");
+    assert.equal(url.searchParams.get("q"), "台北火車站");
     return Response.json(geocode);
   }
   assert.ok(!String(url).includes(encodeURIComponent("拉麵")));
@@ -73,4 +73,17 @@ assert.match((await json(landmark, async () => Response.json({ features: [] })))
 assert.match((await json(landmark, lookup({ elements: [cafe] }))).text, /查不到/);
 assert.match((await json(landmark, lookup({ elements: [], remark: "timeout" }))).text, /暫時無法/);
 assert.match((await json(landmark, async () => new Response(null, { status: 429 }))).text, /暫時無法/);
+const fallback = await json({ text: "附近美食 臺北車站 / 拉麵" }, async (url) => {
+  if (url.hostname === "overpass.openstreetmap.fr") return new Response(null, { status: 503 });
+  assert.equal(url.pathname, "/reverse");
+  assert.equal(url.searchParams.get("lat"), "25.048");
+  assert.deepEqual(url.searchParams.getAll("osm_tag"), ["amenity:restaurant", "amenity:cafe", "amenity:fast_food"]);
+  return Response.json({ features: [{
+    geometry: { coordinates: [121.517, 25.0483] },
+    properties: { osm_type: "N", osm_id: 123, osm_value: "restaurant", name: "附近餐廳" },
+  }] });
+});
+assert.match(fallback.text, /備援資料無法確認餐點關鍵字/);
+assert.match(fallback.text, /附近餐廳/);
+assert.equal(fallback.reply_markup.inline_keyboard[0][0].url, "https://www.openstreetmap.org/node/123");
 console.log("Food search webhook tests passed");
