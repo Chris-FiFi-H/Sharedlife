@@ -17,7 +17,7 @@
 
 ## 附近美食
 
-附近美食使用 Photon 辨識大台北地標，並用 Overpass 讀取 OpenStreetMap 店家資料。一般個人使用不需要 API 金鑰或計費帳戶。公共服務可能限流或暫停。
+附近美食使用 Photon 辨識大台北地標，並用 Overpass 讀取 OpenStreetMap 店家資料。一般個人使用不需要 API 金鑰或計費帳戶。公共服務可能限流或暫停。Overpass 無法使用時，會以 Photon 補查附近店家。若備援資料不足以確認餐點關鍵字，回覆會標示並提供一般附近清單。
 
 1. 從 repo 根目錄部署完整函式目錄，包含 `index.ts`、`food-command.ts` 和 `food-places.ts`。使用 Supabase CLI 時執行 `supabase functions deploy telegram-ledger --project-ref <project-ref> --no-verify-jwt`，沿用既有 Telegram webhook 驗證。使用 Dashboard 時，請在部署前將三個檔案放入函式編輯器。
 2. 在綁定的私人對話輸入 `功能選單`，確認出現「附近美食」。送出 `附近美食 台北車站` 查附近店家，或送 `附近美食 台北車站 / 拉麵` 篩選店名與類型。用 Telegram 手機版的「分享目前位置」驗證定位。
