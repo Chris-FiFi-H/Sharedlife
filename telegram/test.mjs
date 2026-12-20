@@ -228,7 +228,8 @@ for (
   ]
 ) assert.equal(dated(bad), null, bad);
 const buttons = async (text) => (await query(text, [])).reply_markup.keyboard.flat();
-assert.ok((await buttons("/start")).includes("✍️ 快速記帳"));
+const mainButtons = await buttons("/start");
+for (const label of ["✍️ 快速記帳", "修改資產", "問 Gemini"]) assert.ok(mainButtons.includes(label));
 assert.ok((await buttons("收支查詢")).includes("搜尋帳目"));
 assert.ok((await buttons("資產管理")).includes("更新本月資產"));
 for (const label of (await buttons("快速記帳")).slice(0, -1)) {
@@ -362,3 +363,12 @@ const geminiQuestion = async (text, upstream = 200) => {
 assert.match((await geminiQuestion("湯圓什麼是匯率？")).text, /貨幣之間/);
 assert.match((await geminiQuestion("湯圓 什麼是匯率？", 429)).text, /稍後重試/);
 assert.equal((await geminiQuestion("湯圓")).calls, 0);
+
+for (const alias of ["問 Gemini", "/gemini"]) {
+  const help = await geminiQuestion(alias);
+  assert.match(help.text, /湯圓 你的問題.*Google Gemini/);
+  assert.equal(help.calls, 0);
+  const answer = await geminiQuestion(alias + " 什麼是匯率？");
+  assert.match(answer.text, /貨幣之間/);
+  assert.equal(answer.calls, 1);
+}
