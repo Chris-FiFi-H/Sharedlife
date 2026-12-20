@@ -302,11 +302,11 @@ A:可以,Streamlit 預設就響應式設計。直接在手機瀏覽器開網址�
 ```mermaid
 flowchart LR
     Web[Streamlit 資產走勢] --> DB[(Supabase 月資產與帳戶分類)]
-    Bot[Telegram 資產分析] --> Edge[telegram-ledger Edge Function]
+    Bot[Telegram 私聊與功能選單] --> Edge[telegram-ledger Edge Function]
     Bot -->|帶入起月與迄月| Mini[GitHub Pages Telegram Mini App]
     Mini -->|驗證 Telegram 私聊身分| Edge
     Edge --> DB
-    Edge -->|僅資產分類彙總| AI[Gemini]
+    Edge -->|資產分類彙總或明確提交的問題| AI[Gemini]
 ```
 
 - 網站以 Python、Streamlit、pandas 和 Plotly 顯示資產增減及分類明細。
@@ -335,6 +335,6 @@ flowchart LR
 
 ### Telegram 問 Gemini
 
-在既有綁定的私聊輸入「問 Gemini 什麼是匯率？」或使用 \`/gemini\`。每次只傳送該則問題給 Google Gemini。問答與財務分析共用 Edge Function 的 Gemini 呼叫程式；資產查詢請使用原本的「分析資產」。
+在綁定帳號的 Telegram 私聊輸入「功能選單」。點「修改資產」可開啟本月表單，並在 Mini App 內切換月份或日期。點「問 Gemini」會顯示用法。送出「湯圓 什麼是匯率？」、「問 Gemini 什麼是匯率？」或 `/gemini 什麼是匯率？` 時，Edge Function 會把問題正文交給 Google Gemini。資產資料比較仍使用「分析資產」。
 
 網站採用深摩卡與暖米白主題。亮色和深色的配色由 `.streamlit/config.toml` 管理，手機首頁使用單欄入口、桌面使用雙欄，響應式規則集中於共用網站樣式。

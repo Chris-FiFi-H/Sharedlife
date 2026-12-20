@@ -748,7 +748,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   const menu = keys(["✍️ 快速記帳", "📊 財務總覽"], ["🔍 收支查詢", "💰 資產管理"], [
     "📈 統計圖表",
     "📖 記帳說明",
-  ], ["📅 財務月報"]);
+  ], ["📅 財務月報"], ["修改資產", "問 Gemini"]);
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
   const cmd = String(m.text ?? "").trim().replace(/^(?:✍️|📊|🔍|💰|🍩|📈|📖|📅) /, "");
@@ -837,7 +837,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       return reply("無法確認結果，請先查詢「最近10筆」，核對後再補記。");
     }
   };
-  const geminiCommand = /^湯圓([\s\S]*)$/.exec(cmd);
+  const geminiCommand = /^(?:湯圓|(?:問 Gemini|\/gemini)(?=\s|$))([\s\S]*)$/i.exec(cmd);
   if (geminiCommand) {
     const question = geminiCommand[1]?.trim();
     if (!question) return reply("請輸入「湯圓 你的問題」。問題內容會送給 Google Gemini。");
