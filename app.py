@@ -4,6 +4,7 @@
 有 cookie 持續登入機制,30 天內免再次輸入密碼。
 """
 import streamlit as st
+from web_layout import navigation_card, page_header
 from utils import (
     get_supabase,
     inject_metric_card_css,
@@ -50,13 +51,12 @@ elif auth_result == "waiting":
     time.sleep(0.3)
     st.rerun()
 
-st.title("Sharedlife")
-
 # ---------- 已登入狀態 ----------
 if get_current_user():
     user = get_current_user()
     if st.query_params.get("view") == "monthly":
         from monthly_form import render
+        page_header("本月資產")
         st.caption(f"目前帳號 · {user.get('email', '')}")
         try:
             render(get_supabase(), user["id"])
@@ -67,34 +67,33 @@ if get_current_user():
             st.rerun()
         st.stop()
     name = user.get("display_name") or user.get("email", "")
-    st.write(f"歡迎回來，{name}")
+    page_header("Sharedlife", f"歡迎回來，{name}")
     st.subheader("快速操作")
     if st.button("更新本月資產", type="primary", use_container_width=True):
         st.query_params["view"] = "monthly"
         st.rerun()
 
     with st.container(key="home_navigation"):
-        left, right = st.columns(2)
-        with left:
-            st.page_link("pages/1_💰_我的記帳.py", label="我的記帳", icon="💰")
-        with right:
-            st.page_link("pages/5_📋_資產模板.py", label="資產走勢與明細", icon="📋")
-        left, right = st.columns(2)
-        with left:
-            st.page_link("pages/4_📊_圖表分析.py", label="收支圖表", icon="📊")
-        with right:
-            st.page_link("pages/6_💼_收支與預測.py", label="收支與預測", icon="💼")
-        left, right = st.columns(2)
-        with left:
-            st.page_link("pages/2_📔_我的日誌.py", label="我的日誌", icon="📔")
-        with right:
-            st.page_link("pages/3_🌐_公開總覽.py", label="公開總覽", icon="🌐")
+        cards = [
+            ("pages/1_💰_我的記帳.py", "我的記帳", "💰", "新增收支、查歷史紀錄"),
+            ("pages/5_📋_資產模板.py", "資產走勢與明細", "📋", "比較月份、查看帳戶變動"),
+            ("pages/4_📊_圖表分析.py", "收支圖表", "📊", "查看趨勢與支出分類"),
+            ("pages/6_💼_收支與預測.py", "收支與預測", "💼", "管理固定收支、試算未來資產"),
+            ("pages/2_📔_我的日誌.py", "我的日誌", "📔", "新增與編輯日誌"),
+            ("pages/3_🌐_公開總覽.py", "公開總覽", "🌐", "查看成員分享的記帳與日誌"),
+        ]
+        for index in range(0, len(cards), 2):
+            left, right = st.columns(2)
+            with left:
+                navigation_card(*cards[index])
+            with right:
+                navigation_card(*cards[index + 1])
 
     render_sidebar()
 
 # ---------- 未登入狀態:登入 / 註冊 ----------
 else:
-    st.caption("記帳、追蹤資產、查看財務圖表。")
+    page_header("Sharedlife", "記帳、追蹤資產、查看財務圖表。")
 
     tab_login, tab_register = st.tabs(["🔑 登入", "📝 註冊"])
 
