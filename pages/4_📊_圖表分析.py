@@ -5,6 +5,7 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 from datetime import date, timedelta
+from web_layout import page_header
 from utils import (
     metric_card,
     inject_metric_card_css,
@@ -24,7 +25,7 @@ inject_metric_card_css()
 render_sidebar()
 me = get_current_user()
 
-st.title("📊 圖表分析")
+page_header("圖表分析", "依成員與日期比較收支趨勢、分類和累計結餘。")
 
 users = get_all_users()
 name_map = user_id_to_name_map()
@@ -32,13 +33,13 @@ name_to_id = {(u["display_name"] or u["id"][:8]): u["id"] for u in users}
 display_names = list(name_to_id.keys())
 
 # 顏色設定
-COLOR_INCOME = "#10b981"
-COLOR_EXPENSE = "#ef4444"
+COLOR_INCOME = "#526BA2"
+COLOR_EXPENSE = "#A65E43"
 COLOR_MAP = {"收入": COLOR_INCOME, "支出": COLOR_EXPENSE}
 
 
 # ---------- 篩選列 ----------
-c1, c2, c3 = st.columns(3)
+c1, c2, c3 = st.container(key="sl_chart_filters", border=True).columns(3)
 with c1:
     options = ["我自己", "所有人"] + display_names
     user_filter = st.selectbox("使用者", options, index=0)
@@ -51,6 +52,10 @@ with c3:
 
 
 # ---------- 取資料 ----------
+if start_date > end_date:
+    st.warning("起始日期不能晚於結束日期。")
+    st.stop()
+
 try:
     query = (
         get_supabase()

@@ -28,10 +28,10 @@
         gap: 0.75rem;
     }
     .st-key-home_navigation [data-testid="stColumn"] { width: 100%; min-width: 0; }
-    .st-key-sl_ledger_inputs [data-testid="stHorizontalBlock"] {
+    :is(.st-key-sl_ledger_inputs, .st-key-sl_chart_filters) [data-testid="stHorizontalBlock"] {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         gap: 0.75rem;
     }
-    .st-key-sl_ledger_inputs [data-testid="stColumn"] { width: 100%; min-width: 0; }
+    :is(.st-key-sl_ledger_inputs, .st-key-sl_chart_filters) [data-testid="stColumn"] { width: 100%; min-width: 0; }
 }

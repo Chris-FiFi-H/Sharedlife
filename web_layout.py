@@ -8,7 +8,7 @@ _STYLE = Path(__file__).with_name("web_layout.css")
 
 
 def page_header(title, description=""):
-    st.html(str(_STYLE))
+    st.html(f"<style>{_STYLE.read_text(encoding='utf-8')}</style>")
     with st.container(key="sl_page_header"):
         st.title(title)
         if description:
