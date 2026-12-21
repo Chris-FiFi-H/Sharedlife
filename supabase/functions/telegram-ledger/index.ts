@@ -1,3 +1,4 @@
+import { weatherCommand } from "./weather.ts";
 import { foodCommand } from "./food-command.ts";
 
 const expense = {
@@ -751,7 +752,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     "📈 統計圖表",
     "📖 記帳說明",
   ], ["📅 財務月報"], ["修改資產", "問 Gemini"],
-    ["附近美食"],
+    ["附近美食", "天氣"],
   );
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
@@ -843,6 +844,8 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       return reply("無法確認結果，請先查詢「最近10筆」，核對後再補記。");
     }
   };
+  const forecast = await weatherCommand(cmd, new Date(m.date * 1000), send);
+  if (forecast) return reply(forecast);
   const geminiCommand = /^(?:湯圓|(?:問 Gemini|\/gemini)(?=\s|$))([\s\S]*)$/i.exec(cmd);
   if (geminiCommand) {
     const question = geminiCommand[1]?.trim();
