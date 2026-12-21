@@ -359,7 +359,7 @@ flowchart LR
 
 ## 介面模板與功能規劃
 
-網站的共用標題和導覽卡片在 `web_layout.py`，版面在 `web_layout.css`，深摩卡配色維持由 `.streamlit/config.toml` 管理。首頁與「我的記帳」先採用新版型。後續逐頁驗證後再套用到資產與圖表。
+網站的共用標題和導覽卡片在 `web_layout.py`，版面在 `web_layout.css`，深摩卡配色維持由 `.streamlit/config.toml` 管理。首頁、「我的記帳」、「資產模板」及「圖表分析」共用標題模板。圖表篩選在手機上以單欄排列。
 
 | 順序 | 改善 | 驗收 |
 | --- | --- | --- |

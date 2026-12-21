@@ -5,6 +5,7 @@
 - 管理類別:新增/編輯/刪除自己的資產類別
 """
 import streamlit as st
+from web_layout import page_header
 from asset_analysis import asset_month_quality, comparable_asset_range, monthly_asset_changes
 
 import pandas as pd
@@ -40,9 +41,6 @@ st.markdown("""
     caret-color: transparent !important;
     cursor: pointer !important;
 }
-[data-baseweb="select"] input:focus {
-    outline: none !important;
-}
 @media (max-width: 640px) {
     [class*="st-key-asset_full_"] [data-testid="stHorizontalBlock"] {
         display: grid;
@@ -63,8 +61,7 @@ st.markdown("""
 inject_metric_card_css()
 
 
-st.title("📋 資產模板")
-st.caption("追蹤每月個人總資產(支援多幣別)")
+page_header("資產模板", "更新月度資產，查看多幣別帳戶明細與資產走勢。")
 
 
 # ====== 預設模板(第一次使用一鍵建立) ======
