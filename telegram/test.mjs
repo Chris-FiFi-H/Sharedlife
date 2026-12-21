@@ -101,6 +101,17 @@ const button =
 assert.equal(button.url, "https://example.org/?view=monthly");
 await run({ text: "早餐50 午餐120" });
 assert.equal(writes.at(-1).request.items.length, 2);
+const editMenu = await query("修改 #123", []);
+assert.ok(editMenu.reply_markup.keyboard.flat().includes("修改 #123 分類"));
+const amountHelp = await query("修改 #123 金額", []);
+assert.equal(amountHelp.reply_markup.inline_keyboard[0][0].copy_text.text, "修改 #123 金額 ");
+const categoryMenu = await query("修改 #123 分類", []);
+assert.ok(categoryMenu.reply_markup.keyboard.flat().includes("修改 #123 分類 交通"));
+assert.ok(categoryMenu.reply_markup.keyboard.flat().includes("修改 #123 分類 其他收入"));
+await run({ text: "修改 #123 分類 交通" });
+assert.equal(writes.at(-1).request.action, "edit");
+assert.equal(writes.at(-1).request.id, "123");
+assert.equal(writes.at(-1).request.category, "交通");
 await run({ text: "修改 #123 金額 50" });
 assert.equal(writes.at(-1).request.amount, "50");
 await run({ text: "撤銷 #123" });
