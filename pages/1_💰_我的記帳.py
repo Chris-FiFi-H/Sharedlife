@@ -4,6 +4,7 @@
 import streamlit as st
 import pandas as pd
 from datetime import date
+from web_layout import page_header
 from utils import get_supabase, get_current_user, require_login, render_sidebar, metric_card, inject_metric_card_css
 
 
@@ -14,7 +15,7 @@ inject_metric_card_css()
 render_sidebar()
 user = get_current_user()
 
-st.title("💰 我的記帳")
+page_header("我的記帳", "新增收支，查看與篩選歷史紀錄。")
 
 # 分類選單(可自行修改)
 CATEGORIES_EXPENSE = ["飲食", "交通", "娛樂", "購物", "房租水電", "醫療", "教育", "其他支出"]
@@ -24,7 +25,8 @@ CATEGORIES_INCOME = ["薪水", "獎金", "投資", "禮金", "其他收入"]
 # ---------- 新增記帳 ----------
 with st.expander("➕ 新增一筆記帳", expanded=True):
     with st.form("add_transaction", clear_on_submit=True):
-        col1, col2, col3 = st.columns(3)
+        fields = st.container(key="sl_ledger_inputs")
+        col1, col2, col3 = fields.columns(3)
         with col1:
             tx_type = st.selectbox(
                 "類型",
@@ -36,7 +38,7 @@ with st.expander("➕ 新增一筆記帳", expanded=True):
         with col3:
             tx_date = st.date_input("日期", value=date.today())
 
-        col4, col5 = st.columns([1, 2])
+        col4, col5 = fields.columns([1, 2])
         with col4:
             cats = CATEGORIES_EXPENSE if tx_type == "expense" else CATEGORIES_INCOME
             category = st.selectbox("分類", cats)

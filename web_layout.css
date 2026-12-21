@@ -1,0 +1,37 @@
+.st-key-sl_page_header {
+    padding: clamp(1rem, 3vw, 1.75rem);
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+    background: var(--secondary-background-color);
+}
+.st-key-sl_page_header h1 {
+    padding: 0;
+    font-size: clamp(1.85rem, 5vw, 2.65rem);
+    line-height: 1.2;
+}
+.st-key-sl_page_header [data-testid="stCaptionContainer"] p,
+.st-key-home_navigation [data-testid="stCaptionContainer"] p {
+    font-size: 1rem;
+    line-height: 1.5;
+}
+.st-key-home_navigation [data-testid="stPageLink"] a {
+    font-weight: 650;
+    padding-inline: 0.25rem;
+}
+.st-key-home_navigation [data-testid="stPageLink"] a:hover {
+    text-decoration: underline;
+}
+@media (max-width: 600px) {
+    .st-key-home_navigation [data-testid="stHorizontalBlock"] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.75rem;
+    }
+    .st-key-home_navigation [data-testid="stColumn"] { width: 100%; min-width: 0; }
+    .st-key-sl_ledger_inputs [data-testid="stHorizontalBlock"] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.75rem;
+    }
+    .st-key-sl_ledger_inputs [data-testid="stColumn"] { width: 100%; min-width: 0; }
+}

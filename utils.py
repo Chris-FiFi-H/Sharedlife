@@ -253,28 +253,11 @@ def inject_metric_card_css():
 .sl-metric-delta-pos { color: var(--text-color); font-weight: 650; }
 .sl-metric-delta-neg { color: var(--red-text-color, #a62437); }
 
- .st-key-home_navigation [data-testid="stPageLink"] a {
-    padding: 0.65rem 0.85rem;
-    border: 1px solid var(--border-color, #9a7b6b);
-    border-radius: 12px;
-    background: var(--secondary-background-color);
-    color: var(--text-color);
-    text-decoration: none;
-}
-.st-key-home_navigation [data-testid="stPageLink"] a:hover {
-    border-color: var(--primary-color);
-}
 @media (max-width: 600px) {
     .stMainBlockContainer { padding-inline: 1rem; }
     .stMain :is(input, select, textarea) { font-size: 1rem; }
     .stMain [data-baseweb="tab-list"] { overflow-x: auto; }
     .stMain [data-baseweb="tab"] { flex-shrink: 0; }
-    .st-key-home_navigation [data-testid="stHorizontalBlock"] {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 0.5rem;
-    }
-    .st-key-home_navigation [data-testid="stColumn"] { width: 100%; min-width: 0; }
     .stMain [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .sl-metric) {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
