@@ -1130,6 +1130,26 @@ export async function handle(req: Request, env: Record<string, string>, send = f
   if (change) {
     const [, action, id, details] = change;
     if (action === "撤銷" && !details) return ledger({ action: "undo", id, items: [] });
+    const editCommand = "修改 #" + id;
+    if (action === "修改" && details === "金額") {
+      return reply(
+        "輸入新金額，例如「" + editCommand + " 金額 150」。送出後會先請你核對。",
+        { inline_keyboard: [[{ text: "複製金額指令", copy_text: { text: editCommand + " 金額 " } }]] },
+      );
+    }
+    const expenseCategories = [...Object.keys(expense), "其他支出"];
+    const incomeCategories = [...Object.keys(income), "其他收入"];
+    if (action === "修改" && details === "分類") {
+      return reply(
+        "選擇 #" + id + " 的新分類。送出後會先請你核對。",
+        keys(
+          ...[expenseCategories, incomeCategories].flatMap((categories) =>
+            categories.map((category) => [editCommand + " 分類 " + category])
+          ),
+          [editCommand, "功能選單"],
+        ),
+      );
+    }
     if (action === "修改" && details) {
       const amount = /^金額\s*(\d{1,10}(?:\.\d{1,2})?)$/.exec(details);
       const category = /^分類\s*(.+)$/.exec(details)?.[1];
@@ -1138,7 +1158,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       }
       if (
         category &&
-        [...Object.keys(expense), ...Object.keys(income), "其他收入", "其他支出"].includes(category)
+        [...expenseCategories, ...incomeCategories].includes(category)
       ) {
         return ledger({ action: "edit", id, category, items: [] });
       }
@@ -1151,6 +1171,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     return reply(
       "編輯 #" + id + "，可輸入：\n修改 #" + id + " 金額 150\n修改 #" + id + " 分類 交通\n修改 #" + id +
         " 昨天 午餐150\n未指定日期會保留原日期。",
+      keys([editCommand + " 金額", editCommand + " 分類"], ["撤銷 #" + id, "功能選單"]),
     );
   }
   const formCmd = /^(修改資產|更新(這個月|本月|當月)?資產|填寫資產|\/assets)(?:\s*(.*))?$/.exec(cmd);
