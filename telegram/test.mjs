@@ -383,3 +383,40 @@ for (const alias of ["問 Gemini", "/gemini"]) {
   assert.match(answer.text, /貨幣之間/);
   assert.equal(answer.calls, 1);
 }
+
+const weatherMessage = async (text, fixture) => {
+  const response = await handle(
+    new Request("https://example.invalid", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
+      body: JSON.stringify({
+        message: { ...msg, date: Date.parse("2026-12-20T16:30:00Z") / 1000, text },
+      }),
+    }),
+    { ...env, GEMINI_API_KEY: "fixture" },
+    async (url) => {
+      assert.ok(fixture, "no upstream call for missing city");
+      assert.equal(url.origin, "https://api.open-meteo.com");
+      assert.equal(url.searchParams.get("latitude"), "25.04");
+      assert.equal(url.searchParams.get("timezone"), "Asia/Taipei");
+      return fixture();
+    },
+  );
+  return (await response.json()).text;
+};
+const forecast = () => Response.json({
+  daily: {
+    time: ["2026-12-21", "2026-12-22"],
+    temperature_2m_min: [15, 16],
+    temperature_2m_max: [20, 22],
+    precipitation_probability_max: [0, 80],
+  },
+});
+for (const command of ["天氣 台北 明天", "湯圓 明天臺北會下雨嗎？"]) {
+  assert.match(await weatherMessage(command, forecast), /2026-12-22[\s\S]*16～22 °C[\s\S]*80%[\s\S]*Open-Meteo/);
+}
+assert.match(await weatherMessage("天氣 台北 今天", forecast), /降雨機率 0%/);
+assert.match(await weatherMessage("天氣 台北 後天", forecast), /沒有這一天/);
+assert.match(await weatherMessage("湯圓 明天會下雨嗎？"), /指定城市/);
+assert.match(await weatherMessage("天氣 台北 明天", () => new Response(null, { status: 429 })), /暫時無法/);
+assert.match(await geminiQuestion("湯圓 什麼是匯率？").then((result) => result.text), /貨幣之間/);
