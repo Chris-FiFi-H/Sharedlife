@@ -420,3 +420,40 @@ assert.match(await weatherMessage("天氣 台北 後天", forecast), /沒有這�
 assert.match(await weatherMessage("湯圓 明天會下雨嗎？"), /指定城市/);
 assert.match(await weatherMessage("天氣 台北 明天", () => new Response(null, { status: 429 })), /暫時無法/);
 assert.match(await geminiQuestion("湯圓 什麼是匯率？").then((result) => result.text), /貨幣之間/);
+
+const savedCommand = async (text, upstream) => {
+  const response = await handle(new Request("https://example.invalid", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
+    body: JSON.stringify({ message: { ...msg, text } }),
+  }), env, upstream);
+  return (await response.json()).text;
+};
+assert.match(await savedCommand("收藏美食 node/123 豆花", (url, init) => {
+  assert.equal(url.pathname, "/rest/v1/telegram_saved_items");
+  assert.match(init.headers.Prefer, /merge-duplicates/);
+  assert.deepEqual(JSON.parse(init.body), { owner_id: "member", kind: "food", item_key: "node/123", value: "豆花" });
+  return new Response(null, { status: 201 });
+}), /已收藏/);
+assert.match(await savedCommand("移除美食 node/123", (url, init) => {
+  assert.equal(init.method, "DELETE");
+  assert.equal(url.searchParams.get("owner_id"), "eq.member");
+  assert.equal(url.searchParams.get("item_key"), "eq.node/123");
+  return new Response(null, { status: 204 });
+}), /已從清單移除/);
+let staged = 0;
+const presetPreview = await savedCommand("使用常用 通勤", (url, init) => {
+  if (url instanceof URL) {
+    assert.equal(url.searchParams.get("kind"), "eq.preset");
+    assert.equal(url.searchParams.get("item_key"), "eq.通勤");
+    return Response.json([{ value: "捷運30" }]);
+  }
+  assert.match(url, /\/rpc\/telegram_ledger_v11$/);
+  const { request } = JSON.parse(init.body);
+  assert.equal(request.force_confirmation, true);
+  assert.equal(request.items[0].memo, "捷運");
+  staged += 1;
+  return Response.json({ status: "preview", code: "a".repeat(12), task: request });
+});
+assert.equal(staged, 1);
+assert.match(presetPreview, /5 分鐘內按確認/);

@@ -1,3 +1,4 @@
+import { savedItemsCommand } from "./saved-items.ts";
 import { weatherCommand } from "./weather.ts";
 import { foodCommand } from "./food-command.ts";
 
@@ -753,6 +754,7 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     "📖 記帳說明",
   ], ["📅 財務月報"], ["修改資產", "問 Gemini"],
     ["附近美食", "天氣"],
+    ["美食收藏", "常用記帳"],
   );
   const reply = (text: string, reply_markup: object = menu) =>
     Response.json({ method: "sendMessage", chat_id: m.chat.id, text: text.slice(0, 4000), reply_markup });
@@ -781,9 +783,9 @@ export async function handle(req: Request, env: Record<string, string>, send = f
     if (r.currency === "USD" && !(r.exchange_rate > 0)) throw Error();
     return Number(n) * (r.currency === "USD" ? r.exchange_rate : 1);
   };
-  const ledger = async (request: Row) => {
+  const ledger = async (request: Row, rpc = "telegram_ledger_v10") => {
     try {
-      const result = await send(base + "rpc/telegram_ledger_v10", {
+      const result = await send(base + "rpc/" + rpc, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: key, Authorization: "Bearer " + key },
         body: JSON.stringify({ member, event_id: owner + ":" + m.message_id, request }),
@@ -844,6 +846,14 @@ export async function handle(req: Request, env: Record<string, string>, send = f
       return reply("無法確認結果，請先查詢「最近10筆」，核對後再補記。");
     }
   };
+  const saved = await savedItemsCommand(cmd, { base, key, member, send },
+    (entry) => parseEntries(entry, day)?.length === 1 && !!parse(entry));
+  if (saved?.entry) {
+    const items = parseEntries(saved.entry, day);
+    if (items?.length === 1) return ledger({ action: "add", items, force_confirmation: true }, "telegram_ledger_v11");
+    return reply("這筆常用項目格式不正確，請重新設定。");
+  }
+  if (saved?.text) return reply(saved.text, saved.markup);
   const forecast = await weatherCommand(cmd, new Date(m.date * 1000), send);
   if (forecast) return reply(forecast);
   const geminiCommand = /^(?:湯圓|(?:問 Gemini|\/gemini)(?=\s|$))([\s\S]*)$/i.exec(cmd);

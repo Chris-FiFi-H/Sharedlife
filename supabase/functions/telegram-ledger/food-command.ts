@@ -39,7 +39,12 @@ export async function foodCommand(
     );
     return {
       text: ["附近美食｜© OpenStreetMap contributors", ...(relaxed ? ["備援資料無法確認餐點關鍵字，以下是附近店家。"] : []), ...lines, "距離為估算。營業時間請向店家確認。"].join("\n\n"),
-      markup: { inline_keyboard: places.map(({ mapUrl }, i) => [{ text: `查看地圖 ${i + 1}`, url: mapUrl }]) },
+      markup: { inline_keyboard: places.map(({ mapUrl, name }, i) => [
+        { text: `查看地圖 ${i + 1}`, url: mapUrl },
+        { text: `複製收藏指令 ${i + 1}`, copy_text: {
+          text: `收藏美食 ${new URL(mapUrl).pathname.slice(1)} ${name.replace(/\s+/g, " ").slice(0, 60)}`,
+        } },
+      ]) },
     };
   } catch (error) {
     logFoodFailure("request", error);

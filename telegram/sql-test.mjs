@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const db = new PGlite();
 const user = crypto.randomUUID(), other = crypto.randomUUID();
-await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;
+await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;
 create table auth.users(id uuid primary key);insert into auth.users values('${user}'),('${other}');
 create table telegram_receipts(event_key text primary key);
 create table transactions(id bigserial primary key,user_id uuid,amount numeric,type text,category text,description text,transaction_date date);`);
@@ -39,5 +39,22 @@ assert.equal((await run({...ok,code:recat.code})).rows[0].category,"交通")
 const cancel=await run({...undo,id:2})
 assert.equal((await run({action:"cancel",code:cancel.code})).status,"cancelled")
 assert.equal((await run({...ok,code:cancel.code})).status,"expired")
+await db.exec(readFileSync("supabase_schema_v11.sql", "utf8"));
+const force = { action: "add", items: [{ ...entry, total: "30" }], force_confirmation: true };
+const preview = (await db.query("select telegram_ledger_v11($1,$2,$3) as r",
+  [user, "preset-event", JSON.stringify(force)])).rows[0].r;
+assert.equal(preview.status, "preview");
+assert.equal((await db.query("select * from transactions where amount=30")).rows.length, 0);
+assert.equal((await run({ ...ok, code: preview.code }, undefined, other)).status, "expired");
+assert.equal((await run({ ...ok, code: preview.code })).status, "saved");
+assert.equal((await run({ ...ok, code: preview.code })).status, "expired");
+assert.equal((await db.query("select * from transactions where amount=30")).rows.length, 1);
+await db.exec("set role service_role");
+const save = () => db.query("insert into telegram_saved_items values($1,'food','node/123','餐廳') on conflict do nothing", [user]);
+await save();
+await save();
+assert.equal((await db.query("select * from telegram_saved_items")).rows.length, 1);
+await db.exec("reset role; set role authenticated");
+await assert.rejects(db.query("select * from telegram_saved_items"), /permission denied/);
 await db.close()
 console.log("ledger SQL passed")
