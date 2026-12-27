@@ -113,6 +113,22 @@ function Spend({ groups, expense }) {
   </section>;
 }
 
+const legacyBase = 'https://sharedlife-fifi.streamlit.app/';
+const legacyPages = ['資產模板', '圖表分析', '收支與預測', '我的日誌', '公開總覽'];
+
+function LegacyLinks() {
+  return <section className="paper legacy" aria-labelledby="legacy-title">
+    <div className="section-head"><h2 id="legacy-title">原站功能</h2></div>
+    <p>這些功能仍在原版 Sharedlife。開啟後可能需要登入原站。</p>
+    <ul>{legacyPages.map((name) => <li key={name}>
+      <a href={new URL(encodeURIComponent(name), legacyBase).href} target="_blank" rel="noopener noreferrer">
+        {name}<span aria-hidden="true">↗</span>
+      </a>
+    </li>)}</ul>
+    <a className="all-records" href={legacyBase} target="_blank" rel="noopener noreferrer">前往原站首頁 ↗</a>
+  </section>;
+}
+
 function Dashboard({ session }) {
   const [route, setRoute] = useState(location.hash === '#ledger' ? 'ledger' : 'home');
   const [month, setMonth] = useState(taipeiToday().slice(0, 7));
@@ -213,6 +229,7 @@ function Dashboard({ session }) {
           <div className="overview"><Records rows={rows.slice(0, 5)} title="最近記帳" onEdit={edit}/>
             <Spend groups={summary.groups} expense={summary.expense}/></div>
           <a className="all-records" href="#ledger">查看全部記帳 →</a>
+          <LegacyLinks/>
         </> : <Records rows={filtered} title="記帳明細" onEdit={edit}/>}
     </main>
   </div>;
