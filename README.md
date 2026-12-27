@@ -368,3 +368,17 @@ flowchart LR
 | 3 | [Telegram 即時天氣](telegram/README.md#即時取得天氣預報) | 支援城市、日期、氣溫、降雨機率及預報來源 |
 | 4 | [美食收藏及常用記帳](telegram/README.md#美食收藏與常用記帳) | OpenStreetMap 收藏去重，常用記帳確認後才寫入 |
 | 5 | 資產追問與收據草稿 | 沿用比較區間與資料覆蓋檢查；收據須確認後才記帳 |
+
+## 獨立前端
+
+`frontend/` 提供可部署到靜態主機的 Sharedlife 首頁與個人記帳。現有 Supabase 負責登入與帳目，Telegram Webhook 仍由 Edge Function 處理。
+
+```mermaid
+flowchart LR
+    Web["Sharedlife · React / Vite"] --> Auth["Supabase Auth"]
+    Web -->|"登入帳號篩選 · RLS"| Ledger["transactions"]
+    Telegram["Telegram 機器人"] --> Edge["Supabase Edge Function"]
+    Edge --> Ledger
+```
+
+[本機示範、設定與部署](frontend/README.md)
