@@ -381,4 +381,4 @@ flowchart LR
     Edge --> Ledger
 ```
 
-[本機示範、設定與部署](frontend/README.md)
+[開啟獨立前端](https://chris-fifi-h.github.io/Sharedlife/web/) · [本機示範、設定與部署](frontend/README.md)

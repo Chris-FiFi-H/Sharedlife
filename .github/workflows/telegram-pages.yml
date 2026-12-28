@@ -1,8 +1,9 @@
-name: Telegram Mini App Pages
+name: Sharedlife Web and Telegram Pages
 on:
   push:
     branches: [master]
     paths:
+      - frontend/**
       - telegram/assets.html
       - telegram/charts.html
       - .github/workflows/telegram-pages.yml
@@ -32,6 +33,22 @@ jobs:
               printf '%s\n' '</body></html>'
             } > "public/${page}.html"
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build standalone frontend
+        working-directory: frontend
+        env:
+          VITE_SUPABASE_URL: https://wempeuocofqeqmyktixc.supabase.co
+          # This publishable key is sent to every browser. Supabase RLS governs data access.
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_oI7qfETnhf6dlmMnr_yCxw_MYEobdYA
+        run: |
+          npm ci
+          npm run build
+          mkdir -p ../public/web
+          cp -R dist/. ../public/web/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
